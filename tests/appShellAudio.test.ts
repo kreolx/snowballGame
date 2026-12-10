@@ -22,6 +22,7 @@ class FakeElement {
   parentElement: FakeElement | null = null;
   className = '';
   textContent = '';
+  innerHTML = '';
   hidden = false;
   readonly dataset: Record<string, string> = {};
   private readonly attributes = new Map<string, string>();
@@ -286,33 +287,35 @@ describe('AppShell audio control', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders an accessible header toggle disabled by default until audio is ready', () => {
-    const { header, toggle, shellElement } = createHarness();
+  it('renders an accessible icon toggle disabled by default until audio is ready', () => {
+    const { root, header, toggle, shellElement } = createHarness();
 
     expect(header.contains(toggle)).toBe(true);
+    expect(root.querySelector('.app-shell__title')).toBeNull();
+    expect(root.querySelector('.app-shell__badge')).toBeNull();
     expect(shellElement.dataset.status).toBe('loading');
     expect(toggle.type).toBe('button');
     expect(toggle.disabled).toBe(true);
-    expect(toggle.textContent).toBe('Звук вкл.');
+    expect(toggle.innerHTML).toContain('app-shell__audio-icon');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.getAttribute('aria-label')).toBe('Звук');
+    expect(toggle.getAttribute('aria-label')).toBe('Выключить звук');
   });
 
-  it('updates text and aria-pressed only through setAudioEnabled, even before ready', () => {
+  it('updates the accessible label and aria-pressed only through setAudioEnabled, even before ready', () => {
     const onToggleAudio = vi.fn(() => false);
     const { shell, toggle } = createHarness({ onToggleAudio });
 
     shell.setAudioEnabled(false);
-    expect(toggle.textContent).toBe('Звук выкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Включить звук');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(toggle.disabled).toBe(true);
 
     toggle.click();
     expect(onToggleAudio).not.toHaveBeenCalled();
-    expect(toggle.textContent).toBe('Звук выкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Включить звук');
 
     shell.setAudioEnabled(true);
-    expect(toggle.textContent).toBe('Звук вкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Выключить звук');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -330,12 +333,12 @@ describe('AppShell audio control', () => {
 
     toggle.click();
     expect(onToggleAudio).toHaveBeenCalledTimes(1);
-    expect(toggle.textContent).toBe('Звук вкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Выключить звук');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
 
     toggle.click();
     expect(onToggleAudio).toHaveBeenCalledTimes(2);
-    expect(toggle.textContent).toBe('Звук выкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Включить звук');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
 
     shell.setAudioReady(false);
@@ -349,7 +352,7 @@ describe('AppShell audio control', () => {
     const harness = createHarness({
       onToggleAudio: () => {
         harness.shell.setAudioEnabled(false);
-        expect(harness.toggle.textContent).toBe('Звук выкл.');
+        expect(harness.toggle.getAttribute('aria-label')).toBe('Включить звук');
         return false;
       },
     });
@@ -358,9 +361,11 @@ describe('AppShell audio control', () => {
     setAttributeSpy.mockClear();
     harness.toggle.click();
 
-    expect(harness.toggle.textContent).toBe('Звук выкл.');
+    expect(harness.toggle.getAttribute('aria-label')).toBe('Включить звук');
     expect(harness.toggle.getAttribute('aria-pressed')).toBe('false');
-    expect(setAttributeSpy).toHaveBeenCalledTimes(1);
+    expect(
+      setAttributeSpy.mock.calls.filter(([name]) => name === 'aria-pressed'),
+    ).toHaveLength(1);
     setAttributeSpy.mockRestore();
   });
 
@@ -374,7 +379,7 @@ describe('AppShell audio control', () => {
       toggle.click();
     }).not.toThrow();
 
-    expect(toggle.textContent).toBe('Звук вкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Выключить звук');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(shellElement.contains(toggle)).toBe(true);
   });
@@ -552,7 +557,7 @@ describe('AppShell audio control', () => {
       expect(status?.querySelector('.app-shell__status-message')?.textContent).toBe(
         `Сообщение ${kind}`,
       );
-      expect(toggle.textContent).toBe('Звук выкл.');
+      expect(toggle.getAttribute('aria-label')).toBe('Включить звук');
       expect(toggle.getAttribute('aria-pressed')).toBe('false');
       expect(shell.sceneContainer).toBe(scene as unknown as HTMLElement);
     }
@@ -589,7 +594,7 @@ describe('AppShell audio control', () => {
     expect(onUserGesture).not.toHaveBeenCalled();
     expect(onToggleAudio).not.toHaveBeenCalled();
     expect(onButtonSound).not.toHaveBeenCalled();
-    expect(toggle.textContent).toBe('Звук вкл.');
+    expect(toggle.getAttribute('aria-label')).toBe('Выключить звук');
     expect(toggle.disabled).toBe(false);
     expect(shellElement.dataset.status).toBe('loading');
   });

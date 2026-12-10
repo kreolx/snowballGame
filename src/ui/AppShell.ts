@@ -34,6 +34,18 @@ const STATUS_ICONS: Record<AppShellStatusKind, string> = {
   error: '!',
 };
 
+const AUDIO_ENABLED_ICON = `
+  <svg class="app-shell__audio-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/>
+    <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
+
+const AUDIO_DISABLED_ICON = `
+  <svg class="app-shell__audio-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor"/>
+    <path d="m16 9 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
+
 export function createAppShell(root: HTMLElement, options: AppShellOptions = {}): AppShell {
   let disposed = false;
   let audioEnabled = true;
@@ -46,30 +58,18 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions = {})
   const shellElement = document.createElement('main');
   shellElement.className = 'app-shell';
   shellElement.dataset.status = 'loading';
+  shellElement.setAttribute('aria-label', 'Снежный бой');
   shellElement.setAttribute('aria-busy', 'true');
 
   const header = document.createElement('header');
   header.className = 'app-shell__header';
 
-  const heading = document.createElement('div');
-  heading.className = 'app-shell__heading';
-
-  const title = document.createElement('h1');
-  title.className = 'app-shell__title';
-  title.textContent = 'Снежный бой';
-
-  const badge = document.createElement('p');
-  badge.className = 'app-shell__badge';
-  badge.textContent = 'M4 · Зимняя атмосфера';
-
   const audioToggle = document.createElement('button');
   audioToggle.type = 'button';
   audioToggle.className = 'app-shell__audio-toggle';
   audioToggle.disabled = true;
-  audioToggle.setAttribute('aria-label', 'Звук');
 
-  heading.append(title, badge);
-  header.append(heading, audioToggle);
+  header.appendChild(audioToggle);
 
   const sceneContainer = document.createElement('div');
   sceneContainer.className = 'app-shell__scene';
@@ -104,7 +104,10 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions = {})
   root.appendChild(shellElement);
 
   const renderAudioToggle = (): void => {
-    audioToggle.textContent = audioEnabled ? 'Звук вкл.' : 'Звук выкл.';
+    const label = audioEnabled ? 'Выключить звук' : 'Включить звук';
+    audioToggle.innerHTML = audioEnabled ? AUDIO_ENABLED_ICON : AUDIO_DISABLED_ICON;
+    audioToggle.setAttribute('aria-label', label);
+    audioToggle.setAttribute('title', label);
     audioToggle.setAttribute('aria-pressed', audioEnabled ? 'true' : 'false');
   };
 

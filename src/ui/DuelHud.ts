@@ -60,6 +60,9 @@ export class DuelHud {
     const bar = document.createElement('div');
     bar.className = 'duel-hud__bar';
 
+    const scoreboard = document.createElement('div');
+    scoreboard.className = 'duel-hud__scoreboard';
+
     const player = document.createElement('div');
     player.className = 'duel-hud__participant duel-hud__participant--player';
     const playerName = document.createElement('span');
@@ -90,12 +93,18 @@ export class DuelHud {
     this.pauseButton = document.createElement('button');
     this.pauseButton.type = 'button';
     this.pauseButton.className = 'duel-button duel-button--secondary duel-hud__pause';
-    this.pauseButton.textContent = 'Пауза';
+    this.pauseButton.innerHTML = `
+      <svg class="duel-hud__pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/>
+        <rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/>
+      </svg>`;
     this.pauseButton.setAttribute('aria-label', 'Пауза');
+    this.pauseButton.setAttribute('title', 'Пауза');
     this.pauseButton.addEventListener('click', this.handlePauseClick);
     this.pauseButton.addEventListener('pointerdown', stopPointerPropagation);
 
-    bar.append(player, center, opponent, this.pauseButton);
+    scoreboard.append(player, center, opponent);
+    bar.append(scoreboard, this.pauseButton);
 
     this.countdownElement = document.createElement('div');
     this.countdownElement.className = 'duel-hud__countdown';

@@ -23,6 +23,7 @@ class FakeElement {
   readonly children: FakeElement[] = [];
   parentElement: FakeElement | null = null;
   className = '';
+  innerHTML = '';
   textWrites = 0;
   hiddenWrites = 0;
   setAttributeCalls = 0;
@@ -387,6 +388,9 @@ describe('DuelHud central countdown', () => {
     expect(timer.textContent).toBe('3');
     expect(pauseButton.hidden).toBe(false);
     expect(pauseButton.disabled).toBe(false);
+    expect(pauseButton.innerHTML).toContain('duel-hud__pause-icon');
+    expect(pauseButton.getAttribute('aria-label')).toBe('Пауза');
+    expect(pauseButton.getAttribute('title')).toBe('Пауза');
 
     for (const [remaining, expected] of [
       [2.99, '3'],

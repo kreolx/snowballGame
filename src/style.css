@@ -45,6 +45,7 @@ body {
 }
 
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -59,59 +60,12 @@ body {
 }
 
 .app-shell__header {
-  flex: 0 0 auto;
+  position: absolute;
+  top: calc(var(--vk-safe-area-inset-top, env(safe-area-inset-top, 0px)) + 10px);
+  right: calc(var(--vk-safe-area-inset-right, env(safe-area-inset-right, 0px)) + 10px);
+  z-index: 30;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  background-color: var(--color-snow);
-  border-bottom: 1px solid rgba(73, 58, 48, 0.12);
-}
-
-.app-shell__heading {
-  flex: 1 1 180px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.app-shell__title {
-  margin: 0;
-  color: var(--color-terracotta);
-  font-size: 1.5rem;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: 0.01em;
-}
-
-.app-shell__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  margin: 0;
-  padding: 2px 8px;
-  border: 1px solid var(--color-mustard);
-  border-radius: 999px;
-  background-color: rgba(197, 138, 56, 0.14);
-  color: var(--color-brown);
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: break-word;
-}
-
-.app-shell__badge::before {
-  content: "";
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--color-mustard);
+  pointer-events: none;
 }
 
 .app-shell__audio-toggle {
@@ -119,21 +73,16 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  width: 44px;
+  height: 44px;
   margin: 0;
-  padding: 8px 12px;
+  padding: 8px;
   border: 2px solid rgba(73, 58, 48, 0.5);
   border-radius: 12px;
-  background-color: var(--color-snow);
+  background-color: #ffffff;
   color: var(--color-brown);
-  font-family: inherit;
-  font-size: 0.875rem;
-  font-weight: 700;
-  line-height: 1.25;
-  text-align: center;
-  white-space: nowrap;
   cursor: pointer;
+  pointer-events: auto;
   touch-action: manipulation;
   transition:
     background-color 120ms ease,
@@ -142,9 +91,21 @@ body {
     box-shadow 120ms ease;
 }
 
+.app-shell__audio-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
 .app-shell__audio-toggle[aria-pressed="true"] {
   border-color: var(--color-brown);
-  background-color: rgba(197, 138, 56, 0.32);
+  background-color: #ffffff;
+}
+
+.app-shell__audio-toggle[aria-pressed="false"] {
+  border-color: rgba(73, 58, 48, 0.35);
+  background-color: #d5d9dc;
+  color: #68747b;
 }
 
 .app-shell__audio-toggle:not(:disabled):active {
@@ -168,12 +129,12 @@ body {
 }
 
 @media (hover: hover) {
-  .app-shell__audio-toggle:not(:disabled):hover {
-    background-color: var(--color-sky-light);
+  .app-shell__audio-toggle[aria-pressed="true"]:not(:disabled):hover {
+    background-color: #f4f4f4;
   }
 
-  .app-shell__audio-toggle[aria-pressed="true"]:not(:disabled):hover {
-    background-color: rgba(197, 138, 56, 0.45);
+  .app-shell__audio-toggle[aria-pressed="false"]:not(:disabled):hover {
+    background-color: #c5cbce;
   }
 }
 
@@ -199,25 +160,33 @@ body {
 }
 
 .app-shell__footer {
-  flex: 0 0 auto;
-  padding: 10px 12px 12px;
-  background-color: var(--color-snow);
-  border-top: 1px solid rgba(73, 58, 48, 0.12);
+  position: absolute;
+  right: 16px;
+  bottom: max(16px, var(--vk-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
 }
 
 .app-shell__status {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 10px;
-  min-height: 86px;
-  padding: 8px 12px;
+  max-width: 420px;
+  padding: 10px 12px;
   border: 2px solid transparent;
   border-radius: 14px;
+  background: var(--color-snow);
+  box-shadow: 0 8px 24px rgba(73, 58, 48, 0.2);
   font-size: 1rem;
   line-height: 1.35;
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease;
+}
+
+.app-shell__status[data-kind="loading"],
+.app-shell__status[data-kind="error"] {
+  display: flex;
 }
 
 .app-shell__status-icon {
@@ -258,7 +227,6 @@ body {
 .app-shell__status[data-kind="loading"] {
   border-style: dashed;
   border-color: var(--color-brown);
-  background-color: rgba(143, 185, 203, 0.22);
 }
 
 .app-shell__status[data-kind="loading"] .app-shell__status-icon {
@@ -270,81 +238,15 @@ body {
 
 .app-shell__status[data-kind="loading"] .app-shell__status-label {
   background-color: rgba(143, 185, 203, 0.4);
-  color: var(--color-brown);
-}
-
-.app-shell__status[data-kind="busy"] {
-  border-style: dashed;
-  border-color: var(--color-brown);
-  background-color: rgba(143, 185, 203, 0.16);
-}
-
-.app-shell__status[data-kind="busy"] .app-shell__status-icon {
-  border: 2px solid var(--color-brown);
-  border-radius: 8px;
-  background-color: var(--color-snow-shadow);
-  color: var(--color-brown);
-}
-
-.app-shell__status[data-kind="busy"] .app-shell__status-label {
-  background-color: rgba(143, 185, 203, 0.4);
-  color: var(--color-brown);
-}
-
-.app-shell__status[data-kind="ready"] {
-  border-style: solid;
-  border-color: var(--color-brown);
-  background-color: rgba(197, 138, 56, 0.16);
-}
-
-.app-shell__status[data-kind="ready"] .app-shell__status-icon {
-  border: 2px solid var(--color-brown);
-  border-radius: 50%;
-  background-color: var(--color-mustard);
-  color: var(--color-brown);
-}
-
-.app-shell__status[data-kind="ready"] .app-shell__status-label {
-  border: 1px solid var(--color-mustard);
-  background-color: rgba(197, 138, 56, 0.32);
-  color: var(--color-brown);
-}
-
-.app-shell__status[data-kind="paused"],
-.app-shell__status[data-kind="result"] {
-  border-style: solid;
-  border-color: var(--color-brown);
-  background-color: rgba(197, 138, 56, 0.16);
-}
-
-.app-shell__status[data-kind="paused"] .app-shell__status-icon,
-.app-shell__status[data-kind="result"] .app-shell__status-icon {
-  border: 2px solid var(--color-brown);
-  border-radius: 8px;
-  background-color: var(--color-mustard);
-  color: var(--color-brown);
-}
-
-.app-shell__status[data-kind="paused"] .app-shell__status-label,
-.app-shell__status[data-kind="result"] .app-shell__status-label {
-  border: 1px solid var(--color-mustard);
-  background-color: rgba(197, 138, 56, 0.32);
-  color: var(--color-brown);
 }
 
 .app-shell__status[data-kind="error"] {
-  border-style: solid;
   border-color: var(--color-terracotta);
-  background-color: rgba(169, 68, 45, 0.1);
 }
 
-.app-shell__status[data-kind="error"] .app-shell__status-icon {
-  border-radius: 8px;
-  background-color: var(--color-terracotta);
-  color: var(--color-snow);
-}
-
+.app-shell__status[data-kind="error"] .app-shell__status-icon,
 .app-shell__status[data-kind="error"] .app-shell__status-label {
+  border-radius: 8px;
   background-color: var(--color-terracotta);
   color: var(--color-snow);
 }
@@ -367,54 +269,6 @@ body {
 
   .app-shell__audio-toggle:not(:disabled):active {
     transform: none;
-  }
-}
-
-@media (min-width: 600px) and (min-height: 480px) {
-  #app {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    background:
-      radial-gradient(circle at 18% 16%, rgba(244, 243, 233, 0.45) 0 6px, transparent 7px),
-      radial-gradient(circle at 82% 24%, rgba(244, 243, 233, 0.35) 0 9px, transparent 10px),
-      radial-gradient(circle at 72% 78%, rgba(244, 243, 233, 0.3) 0 5px, transparent 6px),
-      radial-gradient(circle at 28% 84%, rgba(244, 243, 233, 0.35) 0 7px, transparent 8px),
-      linear-gradient(180deg, var(--color-sky) 0%, var(--color-snow-shadow) 100%);
-  }
-
-  .app-shell {
-    width: min(100%, 480px);
-    width: min(100%, 480px, calc((100dvh - 48px) * 0.75));
-    height: 100%;
-    max-height: 920px;
-    border: 3px solid rgba(244, 243, 233, 0.9);
-    border-radius: 24px;
-    box-shadow: 0 20px 48px rgba(73, 58, 48, 0.28);
-  }
-
-  .app-shell__header {
-    gap: 8px 12px;
-    padding: 14px 16px 12px;
-  }
-
-  .app-shell__heading {
-    gap: 6px;
-  }
-
-  .app-shell__title {
-    font-size: 1.75rem;
-  }
-
-  .app-shell__badge {
-    padding: 2px 10px;
-    font-size: 0.8125rem;
-  }
-
-  .app-shell__audio-toggle {
-    padding: 8px 14px;
-    font-size: 0.9375rem;
   }
 }
 

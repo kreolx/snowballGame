@@ -95,12 +95,20 @@
   top: 10px;
   right: 10px;
   left: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  height: 44px;
   pointer-events: none;
+}
+
+.duel-hud__scoreboard {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 44px;
+  transform: translateX(-50%);
 }
 
 .duel-hud__participant {
@@ -108,15 +116,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 52px;
-  padding: 4px 8px;
-  border: 2px solid rgba(73, 58, 48, 0.55);
-  border-radius: 12px;
-  background: rgba(244, 243, 233, 0.92);
+  width: 32px;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
   color: var(--color-brown);
 }
 
 .duel-hud__name {
+  display: none;
   font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.2;
@@ -140,12 +148,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 62px;
-  min-height: 44px;
-  padding: 4px 10px;
-  border: 2px solid rgba(73, 58, 48, 0.55);
-  border-radius: 12px;
-  background: rgba(244, 243, 233, 0.92);
+  width: 48px;
+  min-width: 48px;
+  height: 44px;
+  padding: 0;
   color: var(--color-brown);
   font-size: 1.375rem;
   font-weight: 800;
@@ -156,20 +162,28 @@
 
 .duel-hud[data-phase="countdown"] .duel-hud__timer {
   min-width: 52px;
-  border-color: var(--color-terracotta);
   color: var(--color-terracotta);
   font-size: 1.75rem;
 }
 
 .duel-hud[data-urgent="true"] .duel-hud__timer {
-  border-color: var(--color-terracotta);
   color: var(--color-terracotta);
 }
 
 .duel-hud__pause {
-  flex: 0 0 auto;
-  padding: 8px 10px;
-  font-size: 0.875rem;
+  position: absolute;
+  top: 0;
+  right: 52px;
+  width: 44px;
+  height: 44px;
+  padding: 8px;
+  background-color: rgba(244, 243, 233, 0.92);
+}
+
+.duel-hud__pause-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
 }
 
 .duel-hud__countdown {
@@ -642,19 +656,52 @@
   align-self: stretch;
 }
 
+@media (min-width: 600px) {
+  .duel-hud__scoreboard {
+    right: 0;
+    left: 0;
+    display: block;
+    transform: none;
+  }
+
+  .duel-hud__participant {
+    position: absolute;
+    top: 0;
+    width: 52px;
+  }
+
+  .duel-hud__participant--player {
+    left: 4%;
+  }
+
+  .duel-hud__participant--opponent {
+    right: 108px;
+  }
+
+  .duel-hud__name {
+    display: block;
+  }
+
+  .duel-hud__center {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
 @media (max-width: 359px) {
   .duel-hud__bar {
     right: 8px;
     left: 8px;
-    gap: 4px;
+  }
+
+  .duel-hud__scoreboard {
+    gap: 8px;
   }
 
   .duel-hud__participant {
-    padding: 4px 6px;
-  }
-
-  .duel-hud__timer {
-    padding: 4px 8px;
+    width: 24px;
   }
 
   .duel-hud__pause {
