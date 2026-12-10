@@ -71,35 +71,17 @@ describe('Progression initial state and views', () => {
   it('unlocks only the first mission and exposes catalog view models', async () => {
     const { progression } = await createTestProgression();
 
-    expect(progression.getMissionViews()).toEqual([
-      {
-        id: 'winter-yard',
-        title: 'Зимняя площадка',
-        durationSeconds: 75,
-        unlocked: true,
+    expect(progression.getMissionViews()).toEqual(
+      MISSIONS.map((mission, index) => ({
+        id: mission.id,
+        title: mission.title,
+        durationSeconds: mission.durationSeconds,
+        unlocked: index === 0,
         bestScore: 0,
         bestReward: 0,
         plays: 0,
-      },
-      {
-        id: 'snowy-park',
-        title: 'Снежный парк',
-        durationSeconds: 75,
-        unlocked: false,
-        bestScore: 0,
-        bestReward: 0,
-        plays: 0,
-      },
-      {
-        id: 'school-yard',
-        title: 'Школьный двор',
-        durationSeconds: 90,
-        unlocked: false,
-        bestScore: 0,
-        bestReward: 0,
-        plays: 0,
-      },
-    ]);
+      })),
+    );
     expect(progression.getUpgradeViews()).toEqual([
       {
         id: 'power',
@@ -208,11 +190,9 @@ describe('Progression duel completion and mission unlocks', () => {
     expect(progression.isMissionUnlocked('winter-yard')).toBe(true);
     expect(progression.isMissionUnlocked('snowy-park')).toBe(true);
     expect(progression.isMissionUnlocked('school-yard')).toBe(false);
-    expect(progression.getMissionViews().map((mission) => mission.unlocked)).toEqual([
-      true,
-      true,
-      false,
-    ]);
+    expect(progression.getMissionViews().map((mission) => mission.unlocked)).toEqual(
+      MISSIONS.map((_mission, index) => index < 2),
+    );
 
     await progression.completeDuel({
       duelId: 'duel-draw',
@@ -222,11 +202,9 @@ describe('Progression duel completion and mission unlocks', () => {
     });
 
     expect(progression.isMissionUnlocked('school-yard')).toBe(true);
-    expect(progression.getMissionViews().map((mission) => mission.unlocked)).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    expect(progression.getMissionViews().map((mission) => mission.unlocked)).toEqual(
+      MISSIONS.map((_mission, index) => index < 3),
+    );
   });
 
   it('allows repeat duels, keeps best score and best reward, and always grows lifetime rewards', async () => {

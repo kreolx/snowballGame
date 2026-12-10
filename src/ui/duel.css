@@ -170,6 +170,17 @@
   color: var(--color-terracotta);
 }
 
+.app-shell__scene[data-environment="northern-lights"] .duel-hud__participant,
+.app-shell__scene[data-environment="northern-lights"] .duel-hud__timer {
+  color: var(--color-snow);
+  text-shadow: 0 1px 4px rgba(13, 31, 56, 0.75);
+}
+
+.app-shell__scene[data-environment="northern-lights"] .duel-hud[data-phase="countdown"] .duel-hud__timer,
+.app-shell__scene[data-environment="northern-lights"] .duel-hud[data-urgent="true"] .duel-hud__timer {
+  color: #ffd166;
+}
+
 .duel-hud__pause {
   position: absolute;
   top: 0;

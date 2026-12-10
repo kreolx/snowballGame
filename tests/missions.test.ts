@@ -34,13 +34,33 @@ describe('missions catalog', () => {
   it('defines a non-empty catalog with unique stable IDs', () => {
     const ids = MISSIONS.map((mission) => mission.id);
 
-    expect(MISSIONS.length).toBeGreaterThan(0);
+    expect(MISSIONS).toHaveLength(12);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) {
       expect(typeof id).toBe('string');
       expect(id.trim().length).toBeGreaterThan(0);
     }
-    expect(ids).toEqual(['winter-yard', 'snowy-park', 'school-yard']);
+    expect(ids).toEqual([
+      'winter-yard',
+      'snowy-park',
+      'school-yard',
+      'forest-clearing',
+      'frozen-lake',
+      'mountain-trail',
+      'holiday-tree',
+      'snow-fortress',
+      'village-street',
+      'northern-lights',
+      'ice-canyon',
+      'festival-town',
+    ]);
+  });
+
+  it('assigns every mission a unique environment', () => {
+    const environments = MISSIONS.map((mission) => mission.environment);
+
+    expect(new Set(environments).size).toBe(MISSIONS.length);
+    expect(environments).toEqual(MISSIONS.map((mission) => mission.id));
   });
 
   it('keeps every mission duration within 60-90 seconds', () => {

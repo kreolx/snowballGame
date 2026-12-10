@@ -283,6 +283,7 @@ export class DuelGame {
     }
 
     this.audio.setBackgroundActive(false);
+    this.winter.setEnvironment(mission.environment);
     this.currentMission = mission;
     this.currentDuelId = this.createDuelId(mission.id);
     this.playerModifiers = getPlayerModifiers(this.progression.getSnapshot().upgradeLevels);
