@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MISSIONS } from '../src/game/config/missions';
-import { getPlayerModifiers } from '../src/game/config/upgrades';
+import { UPGRADES, getPlayerModifiers } from '../src/game/config/upgrades';
 import type { UpgradeId } from '../src/game/config/upgrades';
 import { Progression, createLocalProgression } from '../src/game/progression/Progression';
 import {
@@ -67,6 +67,10 @@ async function earnPoints(progression: Progression, total: number): Promise<void
   }
 }
 
+const NEW_UPGRADE_IDS = UPGRADES.map((upgrade) => upgrade.id).filter(
+  (id) => id !== 'power' && id !== 'quickHands' && id !== 'trajectory',
+);
+
 describe('Progression initial state and views', () => {
   it('unlocks only the first mission and exposes catalog view models', async () => {
     const { progression } = await createTestProgression();
@@ -82,35 +86,17 @@ describe('Progression initial state and views', () => {
         plays: 0,
       })),
     );
-    expect(progression.getUpgradeViews()).toEqual([
-      {
-        id: 'power',
-        title: 'Сильный бросок',
-        description: 'Максимальная скорость снежка +1 м/с за уровень',
+    expect(progression.getUpgradeViews()).toEqual(
+      UPGRADES.map((upgrade) => ({
+        id: upgrade.id,
+        title: upgrade.title,
+        description: upgrade.description,
         level: 0,
-        maxLevel: 3,
-        cost: 3,
+        maxLevel: upgrade.maxLevel,
+        cost: upgrade.costs[0] ?? null,
         affordable: false,
-      },
-      {
-        id: 'quickHands',
-        title: 'Быстрые руки',
-        description: 'Подготовка снежка на 10% быстрее за уровень',
-        level: 0,
-        maxLevel: 3,
-        cost: 3,
-        affordable: false,
-      },
-      {
-        id: 'trajectory',
-        title: 'Дальний прогноз',
-        description: 'Прогноз траектории на 0,6 секунды дольше за уровень',
-        level: 0,
-        maxLevel: 3,
-        cost: 3,
-        affordable: false,
-      },
-    ]);
+      })),
+    );
     expect(progression.isMissionUnlocked('unknown')).toBe(false);
   });
 
@@ -312,6 +298,64 @@ describe('Progression duel completion and mission unlocks', () => {
 });
 
 describe('Progression upgrades shop', () => {
+  it('exposes exactly ten unique upgrades in catalog order, each with three levels at 3/6/10', async () => {
+    const { progression } = await createTestProgression();
+
+    expect(UPGRADES).toHaveLength(10);
+    expect(new Set(UPGRADES.map((upgrade) => upgrade.id)).size).toBe(UPGRADES.length);
+    for (const upgrade of UPGRADES) {
+      expect(upgrade.maxLevel).toBe(3);
+      expect(upgrade.costs).toEqual([3, 6, 10]);
+    }
+    expect(progression.getUpgradeViews().map((view) => view.id)).toEqual(
+      UPGRADES.map((upgrade) => upgrade.id),
+    );
+  });
+
+  it.each(NEW_UPGRADE_IDS)(
+    'purchases new upgrade %s to max level and restores it after reload',
+    async (id) => {
+      const definition = UPGRADES.find((upgrade) => upgrade.id === id);
+      expect(definition).toBeDefined();
+
+      const seed = JSON.stringify({
+        ...createDefaultSaveData(),
+        rewardPoints: 100,
+        lifetimeRewardPoints: 100,
+      });
+      const { progression, memory } = await createTestProgression(seed);
+
+      let balance = 100;
+      for (let level = 1; level <= definition!.maxLevel; level += 1) {
+        const result = await progression.purchase(id);
+        balance -= definition!.costs[level - 1]!;
+        expect(result).toEqual({ ok: true, reason: null, persisted: true, balance, level });
+      }
+
+      expect(getPlayerModifiers({ [id]: definition!.maxLevel })).not.toEqual(
+        getPlayerModifiers({}),
+      );
+      expect(progression.getUpgradeViews().find((view) => view.id === id)).toMatchObject({
+        level: definition!.maxLevel,
+        cost: null,
+        affordable: false,
+      });
+
+      const maxed = await progression.purchase(id);
+      expect(maxed).toEqual({
+        ok: false,
+        reason: 'max',
+        persisted: true,
+        balance,
+        level: definition!.maxLevel,
+      });
+
+      const reloaded = await Progression.create(new SaveRepository(memory.backend));
+      expect(reloaded.getSnapshot().upgradeLevels).toEqual({ [id]: definition!.maxLevel });
+      expect(reloaded.getSnapshot().rewardPoints).toBe(balance);
+    },
+  );
+
   it('purchases all three levels at 3/6/10 and blocks further purchases at max', async () => {
     const { progression, memory } = await createTestProgression();
     await earnPoints(progression, 19);
@@ -348,6 +392,11 @@ describe('Progression upgrades shop', () => {
       maxSpeedBonus: 3,
       cooldownMultiplier: 1,
       trajectoryDurationBonus: 0,
+      snowballRadiusBonus: 0,
+      aiIntervalMultiplier: 1,
+      aiAimErrorMultiplier: 1,
+      playerScoreBonusByZone: { head: 0, body: 0, legs: 0 },
+      opponentScoreReductionByZone: { head: 0, body: 0, legs: 0 },
     });
   });
 
@@ -382,6 +431,11 @@ describe('Progression upgrades shop', () => {
       maxSpeedBonus: 0,
       cooldownMultiplier: 0.9,
       trajectoryDurationBonus: 0,
+      snowballRadiusBonus: 0,
+      aiIntervalMultiplier: 1,
+      aiAimErrorMultiplier: 1,
+      playerScoreBonusByZone: { head: 0, body: 0, legs: 0 },
+      opponentScoreReductionByZone: { head: 0, body: 0, legs: 0 },
     });
   });
 
@@ -391,9 +445,13 @@ describe('Progression upgrades shop', () => {
 
     expect(progression.getUpgradeViews().every((view) => view.affordable)).toBe(true);
     await progression.purchase('power');
-    expect(progression.getUpgradeViews().map((view) => view.affordable)).toEqual([true, true, true]);
+    expect(progression.getUpgradeViews().map((view) => view.affordable)).toEqual(
+      UPGRADES.map(() => true),
+    );
     await progression.purchase('power');
-    expect(progression.getUpgradeViews().map((view) => view.affordable)).toEqual([false, false, false]);
+    expect(progression.getUpgradeViews().map((view) => view.affordable)).toEqual(
+      UPGRADES.map(() => false),
+    );
   });
 
   it('serializes rapid double-clicks and parallel purchases without double-spending', async () => {

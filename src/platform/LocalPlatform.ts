@@ -40,6 +40,18 @@ export class LocalPlatform implements GamePlatform {
     };
   }
 
+  showInterstitial(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  showBanner(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  hideBanner(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   dispose(): void {
     if (this.disposed) {
       return;

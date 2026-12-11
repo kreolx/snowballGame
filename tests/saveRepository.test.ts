@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { UPGRADES } from '../src/game/config/upgrades';
 import {
   LOCAL_SAVE_KEY,
   MAX_DUEL_ID_LENGTH,
@@ -255,6 +256,7 @@ describe('SaveData validation and sanitizing', () => {
       },
       upgradeLevels: {
         power: 3,
+        thermosCocoa: 2,
         removedUpgrade: 3,
       },
       rewardPoints: 4,
@@ -264,7 +266,24 @@ describe('SaveData validation and sanitizing', () => {
     expect(sanitized.missionResults).toEqual({
       'winter-yard': { bestScore: 60, bestReward: 3, plays: 2 },
     });
-    expect(sanitized.upgradeLevels).toEqual({ power: 3 });
+    expect(sanitized.upgradeLevels).toEqual({ power: 3, thermosCocoa: 2 });
+  });
+
+  it('keeps levels for all ten catalog upgrades and drops unknown or out-of-range entries', () => {
+    const allMaxed = Object.fromEntries(UPGRADES.map((upgrade) => [upgrade.id, 3]));
+
+    const sanitized = sanitizeSaveData({
+      schemaVersion: 1,
+      upgradeLevels: {
+        ...allMaxed,
+        hacked: 2,
+        power: 42,
+        quickHands: -3,
+      },
+    });
+
+    expect(UPGRADES).toHaveLength(10);
+    expect(sanitized.upgradeLevels).toEqual({ ...allMaxed, power: 0, quickHands: 0 });
   });
 
   it('ignores prototype-polluting keys in records', () => {
@@ -372,7 +391,7 @@ describe('SaveData validation and sanitizing', () => {
         'snowy-park': { bestScore: Number.MAX_SAFE_INTEGER, bestReward: 3, plays: Number.MAX_SAFE_INTEGER },
         'school-yard': { bestScore: Number.MAX_SAFE_INTEGER, bestReward: 3, plays: Number.MAX_SAFE_INTEGER },
       },
-      upgradeLevels: { power: 3, quickHands: 3, trajectory: 3 },
+      upgradeLevels: Object.fromEntries(UPGRADES.map((upgrade) => [upgrade.id, 3])),
       rewardPoints: Number.MAX_SAFE_INTEGER,
       lifetimeRewardPoints: Number.MAX_SAFE_INTEGER,
       lastResolvedDuelId: 'd'.repeat(MAX_DUEL_ID_LENGTH),

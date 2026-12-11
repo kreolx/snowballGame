@@ -285,6 +285,10 @@
   pointer-events: auto;
 }
 
+.duel-overlay__panel:focus {
+  outline: none;
+}
+
 .duel-overlay__view {
   display: flex;
   flex-direction: column;
@@ -308,83 +312,123 @@
   color: var(--color-terracotta);
 }
 
-.duel-overlay__score {
+.duel-overlay__view--result {
+  gap: 12px;
+}
+
+.duel-overlay__stars {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(143, 185, 203, 0.2);
+  gap: 12px;
+  padding: 2px 0;
 }
 
-.duel-overlay__score-side {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 72px;
+.duel-overlay__star {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
 }
 
-.duel-overlay__score-label {
+.duel-overlay__star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.duel-overlay__star path {
+  fill: rgba(255, 255, 255, 0.6);
+  stroke: rgba(73, 58, 48, 0.45);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.duel-overlay__star[data-filled="true"] path {
+  fill: #ffd23f;
+  stroke: #2f2119;
+  stroke-width: 2.4;
+  paint-order: stroke fill;
+}
+
+.duel-overlay__reward-status {
+  margin: 0;
+  color: rgba(73, 58, 48, 0.78);
   font-size: 0.875rem;
   font-weight: 600;
-  line-height: 1.25;
-}
-
-.duel-overlay__score-value {
-  font-size: 2rem;
-  font-weight: 800;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.duel-overlay__score-separator {
-  font-size: 1.75rem;
-  font-weight: 800;
-  line-height: 1;
-}
-
-.duel-overlay__reward {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border: 1px solid rgba(197, 138, 56, 0.6);
-  border-radius: 14px;
-  background: rgba(197, 138, 56, 0.16);
+  line-height: 1.3;
   text-align: center;
 }
 
-.duel-overlay__reward[hidden],
-.duel-overlay__reward-balance[hidden],
-.duel-overlay__reward-warning[hidden] {
+.duel-overlay__reward-status[data-tone="alert"] {
+  color: var(--color-terracotta);
+  font-weight: 800;
+}
+
+.duel-overlay__reward-status[hidden] {
   display: none;
 }
 
-.duel-overlay__reward-earned {
-  margin: 0;
-  color: var(--color-brown);
-  font-size: 1.0625rem;
-  font-weight: 800;
-  line-height: 1.3;
+.duel-overlay__icon-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.duel-overlay__reward-balance {
+.duel-overlay__icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  min-width: 44px;
+  min-height: 44px;
   margin: 0;
-  color: var(--color-brown);
-  font-size: 0.9375rem;
-  font-weight: 600;
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
+  padding: 14px;
+  border: 2px solid rgba(0, 0, 0, 0.22);
+  border-radius: 50%;
+  background: #9e1f24;
+  color: var(--color-snow);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transition:
+    filter 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
 }
 
-.duel-overlay__reward-warning {
-  margin: 0;
-  color: var(--color-terracotta);
-  font-size: 0.9375rem;
-  font-weight: 800;
-  line-height: 1.3;
+.duel-overlay__icon-button svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.duel-overlay__icon-button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.duel-overlay__icon-button:disabled {
+  border-color: rgba(73, 58, 48, 0.3);
+  background: rgba(73, 58, 48, 0.25);
+  color: rgba(244, 243, 233, 0.85);
+  box-shadow: none;
+  cursor: default;
+  transform: none;
+}
+
+.duel-overlay__icon-button:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--color-snow),
+    0 0 0 5px var(--color-brown);
+}
+
+@media (hover: hover) {
+  .duel-overlay__icon-button:not(:disabled):hover {
+    filter: brightness(1.1);
+  }
 }
 
 .duel-overlay__actions {
@@ -537,6 +581,10 @@
   text-align: left;
 }
 
+.upgrade-card {
+  min-width: 0;
+}
+
 .mission-card[data-locked="true"] {
   border-style: dashed;
   border-color: rgba(73, 58, 48, 0.35);
@@ -606,6 +654,7 @@
 
 .upgrade-card__pips {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -642,9 +691,11 @@
 
 .upgrade-card__footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-width: 0;
 }
 
 .upgrade-card__price {
@@ -658,6 +709,8 @@
 
 .upgrade-card__buy {
   flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   padding: 8px 12px;
   font-size: 0.9375rem;
 }
@@ -738,6 +791,17 @@
     padding: 16px 14px;
   }
 
+  .duel-overlay__star {
+    width: 52px;
+    height: 52px;
+  }
+
+  .duel-overlay__icon-button {
+    width: 56px;
+    height: 56px;
+    padding: 12px;
+  }
+
   .mission-screen__panel,
   .upgrade-screen__panel {
     gap: 10px;
@@ -799,21 +863,15 @@
     font-size: 1.5rem;
   }
 
-  .duel-overlay__score {
-    padding: 8px;
+  .duel-overlay__star {
+    width: 52px;
+    height: 52px;
   }
 
-  .duel-overlay__score-value {
-    font-size: 1.75rem;
-  }
-
-  .duel-overlay__reward {
-    gap: 4px;
-    padding: 8px;
-  }
-
-  .duel-overlay__reward-earned {
-    font-size: 1rem;
+  .duel-overlay__icon-button {
+    width: 56px;
+    height: 56px;
+    padding: 12px;
   }
 
   .duel-overlay__actions {
@@ -861,7 +919,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .duel-button {
+  .duel-button,
+  .duel-overlay__icon-button {
     transition: none;
   }
 

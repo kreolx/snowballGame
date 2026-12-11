@@ -47,7 +47,7 @@ async function bootstrap(): Promise<void> {
       shell.setStatus(message, kind);
     }, progression, (enabled) => {
       shell.setAudioEnabled(enabled);
-    });
+    }, platform);
     handleVisibilityChange();
     scene.start();
     shell.setAudioEnabled(scene.isAudioEnabled());

@@ -141,4 +141,19 @@ describe('LocalPlatform', () => {
     expect(listener).not.toHaveBeenCalled();
     expect(platform.isHidden()).toBe(false);
   });
+
+  it('treats advertising calls as unsupported no-ops before and after dispose', async () => {
+    const platform = new LocalPlatform();
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+    await expect(platform.showBanner()).resolves.toBe(false);
+    await expect(platform.hideBanner()).resolves.toBe(false);
+
+    platform.dispose();
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+    await expect(platform.showBanner()).resolves.toBe(false);
+    await expect(platform.hideBanner()).resolves.toBe(false);
+    expect(platform.isHidden()).toBe(false);
+  });
 });

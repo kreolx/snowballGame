@@ -26,4 +26,9 @@ export class SnowballView {
   setVisible(visible: boolean): void {
     this.object.visible = visible;
   }
+
+  setRadiusMultiplier(multiplier: number): void {
+    const scale = Number.isFinite(multiplier) ? Math.max(0.01, multiplier) : 1;
+    this.object.scale.setScalar(scale);
+  }
 }

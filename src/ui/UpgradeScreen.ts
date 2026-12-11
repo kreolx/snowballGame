@@ -1,5 +1,4 @@
-import { BALANCE } from '../game/config/balance';
-import { getPlayerModifiers } from '../game/config/upgrades';
+import { getUpgradeEffectDescription } from '../game/config/upgrades';
 import type { UpgradeId } from '../game/config/upgrades';
 import type { UpgradeViewModel } from '../game/uiTypes';
 import './duel.css';
@@ -43,8 +42,20 @@ function getFocusableButtons(container: HTMLElement): HTMLButtonElement[] {
   );
 }
 
-function formatSeconds(value: number, fractionDigits: number): string {
-  return `${value.toFixed(fractionDigits).replace('.', ',')} с`;
+function describeEffect(upgrade: UpgradeViewModel): string {
+  const maxLevel = Math.max(0, Math.floor(upgrade.maxLevel));
+  const level = Math.min(maxLevel, Math.max(0, Math.floor(upgrade.level)));
+  const isMax = upgrade.cost === null || level >= maxLevel;
+
+  if (isMax) {
+    return `Текущий эффект: ${getUpgradeEffectDescription(upgrade.id, level)}.`;
+  }
+
+  const current = getUpgradeEffectDescription(upgrade.id, level);
+  const next = getUpgradeEffectDescription(upgrade.id, level + 1);
+  return level > 0
+    ? `Сейчас: ${current}. Следующий уровень: ${next}.`
+    : `Сейчас: ${current}. После покупки: ${next}.`;
 }
 
 function resolveBuyState(upgrade: UpgradeViewModel, busy: boolean): UpgradeBuyState {
@@ -64,49 +75,6 @@ function canPurchase(upgrade: UpgradeViewModel | undefined): upgrade is UpgradeV
     upgrade.level < upgrade.maxLevel &&
     upgrade.affordable
   );
-}
-
-function describeEffect(upgrade: UpgradeViewModel): string {
-  const level = Math.max(0, Math.floor(upgrade.level));
-  const isMax = upgrade.cost === null || level >= upgrade.maxLevel;
-  let current: string;
-  let next: string;
-
-  switch (upgrade.id) {
-    case 'power':
-      current = level > 0 ? `+${level} м/с к скорости` : 'базовая скорость';
-      next = `+${level + 1} м/с к скорости`;
-      break;
-    case 'quickHands': {
-      const currentSeconds =
-        BALANCE.throwCooldownSeconds * getPlayerModifiers({ quickHands: level }).cooldownMultiplier;
-      const nextSeconds =
-        BALANCE.throwCooldownSeconds * getPlayerModifiers({ quickHands: level + 1 }).cooldownMultiplier;
-      current = `подготовка ${formatSeconds(currentSeconds, 2)}`;
-      next = `подготовка ${formatSeconds(nextSeconds, 2)}`;
-      break;
-    }
-    case 'trajectory': {
-      const currentSeconds =
-        BALANCE.trajectoryDurationSeconds +
-        getPlayerModifiers({ trajectory: level }).trajectoryDurationBonus;
-      const nextSeconds =
-        BALANCE.trajectoryDurationSeconds +
-        getPlayerModifiers({ trajectory: level + 1 }).trajectoryDurationBonus;
-      current = `прогноз ${formatSeconds(currentSeconds, 1)}`;
-      next = `прогноз ${formatSeconds(nextSeconds, 1)}`;
-      break;
-    }
-    default:
-      return upgrade.description;
-  }
-
-  if (isMax) {
-    return `Текущий эффект: ${current}.`;
-  }
-  return level > 0
-    ? `Сейчас: ${current}. Следующий уровень: ${next}.`
-    : `Сейчас: ${current}. После покупки: ${next}.`;
 }
 
 export class UpgradeScreen {
@@ -471,7 +439,7 @@ export class UpgradeScreen {
       }
     }
     if (previousBalance !== nextBalance) {
-      parts.push(`Баланс: ${nextBalance} очков награды.`);
+      parts.push(`Баланс наград: ${nextBalance}.`);
     }
 
     const message = parts.join(' ');

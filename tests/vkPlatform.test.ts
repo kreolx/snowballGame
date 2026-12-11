@@ -10,6 +10,7 @@ import type {
 } from '@vkontakte/vk-bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  VK_AD_TIMEOUT_MS,
   VK_INIT_TIMEOUT_MS,
   VK_SAFE_AREA_INSET_VARS,
   VkPlatform,
@@ -40,17 +41,17 @@ function createWebConfig(apiHost = 'api.vk.ru'): VKUpdateConfigData {
 }
 
 function createMockBridge(options?: {
-  onSend?: (method: AnyRequestMethodName) => Promise<unknown> | unknown;
+  onSend?: (method: AnyRequestMethodName, params?: unknown) => Promise<unknown> | unknown;
   onSubscribe?: () => void;
   onUnsubscribe?: () => void;
 }) {
   const listeners = new Set<VKBridgeSubscribeHandler>();
   const calls: string[] = [];
 
-  const send = vi.fn(async (method: AnyRequestMethodName) => {
+  const send = vi.fn(async (method: AnyRequestMethodName, params?: unknown) => {
     calls.push(`send:${method}`);
     if (options?.onSend) {
-      return options.onSend(method);
+      return options.onSend(method, params);
     }
     return { result: true };
   });
@@ -702,5 +703,581 @@ describe('VkPlatform Bridge errors', () => {
     const second = new VkPlatform(failingUnsubscribe.client);
     expect(() => second.dispose()).not.toThrow();
     expect(warn).toHaveBeenCalled();
+  });
+});
+
+describe('VkPlatform interstitial ads', () => {
+  it('sends VKWebAppShowNativeAds with interstitial format and reports success', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showInterstitial()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShowNativeAds', { ad_format: 'interstitial' });
+    platform.dispose();
+  });
+
+  it('returns false and warns when the interstitial reports result false', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const bridge = createMockBridge({
+      onSend: () => ({ result: false }),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShowNativeAds', { ad_format: 'interstitial' });
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowNativeAds failed', { result: false });
+    platform.dispose();
+  });
+
+  it('returns false and warns when the interstitial promise rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('VKWebAppShowNativeAdsFailed');
+    const bridge = createMockBridge({
+      onSend: () => Promise.reject(failure),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowNativeAds failed', failure);
+    platform.dispose();
+  });
+
+  it('catches synchronous bridge.send throws and keeps later calls working', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('bridge unavailable');
+    const bridge = createMockBridge();
+    bridge.send.mockImplementationOnce(() => {
+      throw failure;
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowNativeAds failed', failure);
+
+    await expect(platform.showInterstitial()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('resolves false without new bridge sends after dispose', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    platform.dispose();
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('VkPlatform banner ads', () => {
+  it('sends VKWebAppShowBannerAd with bottom location and reports success', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    platform.dispose();
+  });
+
+  it('sends VKWebAppHideBannerAd without params once the banner is visible', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    await platform.showBanner();
+    await expect(platform.hideBanner()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    expect(bridge.send).toHaveBeenNthCalledWith(1, 'VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    expect(bridge.send).toHaveBeenNthCalledWith(2, 'VKWebAppHideBannerAd', {});
+    platform.dispose();
+  });
+
+  it('is idempotent while the banner is visible or hidden and skips hide before first show', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(bridge.send).not.toHaveBeenCalled();
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(4);
+    expect(bridge.send.mock.calls.map(([method]) => method)).toEqual([
+      'VKWebAppShowBannerAd',
+      'VKWebAppHideBannerAd',
+      'VKWebAppShowBannerAd',
+      'VKWebAppHideBannerAd',
+    ]);
+    platform.dispose();
+  });
+
+  it('deduplicates parallel showBanner calls into a single bridge request', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    const first = platform.showBanner();
+    const second = platform.showBanner();
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    platform.dispose();
+  });
+
+  it('serializes a hide requested while a show is still pending', async () => {
+    let resolveShow: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppShowBannerAd') {
+          return new Promise((resolve) => {
+            resolveShow = resolve;
+          });
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    const hidePromise = platform.hideBanner();
+    await Promise.resolve();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+
+    resolveShow?.({ result: true });
+    await expect(showPromise).resolves.toBe(true);
+    await expect(hidePromise).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    expect(bridge.send).toHaveBeenNthCalledWith(1, 'VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    expect(bridge.send).toHaveBeenNthCalledWith(2, 'VKWebAppHideBannerAd', {});
+    platform.dispose();
+  });
+
+  it('returns false and warns when a banner request fails, then retries on the next show', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const bannerResponses: Array<{ result: boolean }> = [{ result: false }, { result: true }];
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? (bannerResponses.shift() ?? { result: true }) : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showBanner()).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowBannerAd failed', { result: false });
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('returns false and warns when the banner request rejects, keeping the banner hidden', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('VKWebAppShowBannerAdFailed');
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? Promise.reject(failure) : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showBanner()).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowBannerAd failed', failure);
+
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    platform.dispose();
+  });
+
+  it('resolves false for banner calls after dispose without new bridge sends', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    platform.dispose();
+
+    await expect(platform.showBanner()).resolves.toBe(false);
+    await expect(platform.hideBanner()).resolves.toBe(false);
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('VkPlatform banner ads on dispose', () => {
+  it('sends a best-effort hide when the banner is visible and swallows a late rejection', async () => {
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppHideBannerAd'
+          ? Promise.reject(new Error('VKWebAppHideBannerAdFailed'))
+          : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+    await platform.showBanner();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+
+    platform.dispose();
+
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    expect(bridge.send).toHaveBeenLastCalledWith('VKWebAppHideBannerAd', {});
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    platform.dispose();
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends a hide when a dispatched show is still awaiting a response at dispose time', async () => {
+    let resolveShow: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppShowBannerAd') {
+          return new Promise((resolve) => {
+            resolveShow = resolve;
+          });
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    await Promise.resolve();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+
+    platform.dispose();
+
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    expect(bridge.send).toHaveBeenLastCalledWith('VKWebAppHideBannerAd', {});
+
+    resolveShow?.({ result: true });
+    await expect(showPromise).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends nothing on dispose when the queued show was never dispatched', async () => {
+    let resolveShow: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppShowBannerAd') {
+          return new Promise((resolve) => {
+            resolveShow = resolve;
+          });
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    platform.dispose();
+
+    expect(bridge.send).not.toHaveBeenCalled();
+
+    resolveShow?.({ result: true });
+    await expect(showPromise).resolves.toBe(false);
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+
+  it('sends no banner requests on dispose when the banner was never shown', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    platform.dispose();
+
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('VkPlatform ad timeouts', () => {
+  it('times out a silent interstitial client and recovers for the next call', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let adCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method !== 'VKWebAppShowNativeAds') {
+          return { result: true };
+        }
+        adCalls += 1;
+        return adCalls === 1 ? new Promise(() => undefined) : Promise.resolve({ result: true });
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const interstitial = platform.showInterstitial();
+    let settled = false;
+    void interstitial.then(() => {
+      settled = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+    await expect(interstitial).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith(`VKWebAppShowNativeAds timed out after ${VK_AD_TIMEOUT_MS} ms`);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await expect(platform.showInterstitial()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('ignores a late interstitial resolve after the timeout', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let resolveAd: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: () =>
+        new Promise((resolve) => {
+          resolveAd = resolve;
+        }),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const interstitial = platform.showInterstitial();
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS);
+    await expect(interstitial).resolves.toBe(false);
+
+    resolveAd?.({ result: true });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    platform.dispose();
+  });
+
+  it('swallows a late interstitial rejection after the timeout without unhandled rejection', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let rejectAd: ((reason: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: () =>
+        new Promise((_resolve, reject) => {
+          rejectAd = reject;
+        }),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const interstitial = platform.showInterstitial();
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS);
+    await expect(interstitial).resolves.toBe(false);
+
+    rejectAd?.(new Error('late interstitial rejection'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    platform.dispose();
+  });
+
+  it('times out a silent banner client, keeps the queue usable and cleans the timer', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let bannerCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method !== 'VKWebAppShowBannerAd') {
+          return { result: true };
+        }
+        bannerCalls += 1;
+        return bannerCalls === 1 ? new Promise(() => undefined) : Promise.resolve({ result: true });
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const show = platform.showBanner();
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS);
+    await expect(show).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith(`VKWebAppShowBannerAd timed out after ${VK_AD_TIMEOUT_MS} ms`);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(3);
+    platform.dispose();
+  });
+
+  it('clears ad timers when the bridge responds or rejects without timing out', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('interstitial rejected');
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowNativeAds' ? Promise.reject(failure) : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+    await expect(platform.showBanner()).resolves.toBe(true);
+    await expect(platform.hideBanner()).resolves.toBe(true);
+
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS * 3);
+    const timeoutWarnings = warn.mock.calls.filter(([message]) => String(message).includes('timed out'));
+    expect(timeoutWarnings).toEqual([]);
+    platform.dispose();
+  });
+
+  it('settles an in-flight interstitial safely when dispose happens mid-request', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('late interstitial failure');
+    let rejectAd: ((reason: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowNativeAds'
+          ? new Promise((_resolve, reject) => {
+              rejectAd = reject;
+            })
+          : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const interstitial = platform.showInterstitial();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    platform.dispose();
+
+    rejectAd?.(failure);
+    await expect(interstitial).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowNativeAds failed', failure);
+
+    await expect(platform.showInterstitial()).resolves.toBe(false);
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('VkPlatform banner ad queueing', () => {
+  it('skips a hide queued behind a failed show without an extra Hide request', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('VKWebAppShowBannerAdFailed');
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? Promise.reject(failure) : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    const hidePromise = platform.hideBanner();
+    await expect(showPromise).resolves.toBe(false);
+    await expect(hidePromise).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    expect(warn).toHaveBeenCalledWith('VKWebAppShowBannerAd failed', failure);
+    platform.dispose();
+  });
+
+  it('sends a show queued behind an in-flight hide in order', async () => {
+    let resolveHide: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppHideBannerAd') {
+          return new Promise((resolve) => {
+            resolveHide = resolve;
+          });
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await platform.showBanner();
+    const hidePromise = platform.hideBanner();
+    const showPromise = platform.showBanner();
+    await Promise.resolve();
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    expect(bridge.send).toHaveBeenLastCalledWith('VKWebAppHideBannerAd', {});
+
+    resolveHide?.({ result: true });
+    await expect(hidePromise).resolves.toBe(true);
+    await expect(showPromise).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(3);
+    expect(bridge.send).toHaveBeenLastCalledWith('VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    platform.dispose();
+  });
+});
+
+describe('VkPlatform banner user close', () => {
+  const closedByUserPayload = {
+    banner_width: 320,
+    banner_height: 50,
+    banner_location: 'bottom',
+    layout_type: 'resize',
+    height_type: 'compact',
+  } as const;
+
+  it('re-requests the banner on the next show after VKWebAppBannerAdClosedByUser', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+    await platform.showBanner();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+
+    bridge.emit('VKWebAppBannerAdClosedByUser', closedByUserPayload);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    expect(bridge.send).toHaveBeenLastCalledWith('VKWebAppShowBannerAd', { banner_location: 'bottom' });
+    platform.dispose();
+  });
+
+  it('keeps the banner hidden when ClosedByUser arrives before a late show response', async () => {
+    let resolveShow: ((value: unknown) => void) | undefined;
+    let showCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppShowBannerAd') {
+          showCalls += 1;
+          if (showCalls === 1) {
+            return new Promise((resolve) => {
+              resolveShow = resolve;
+            });
+          }
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    await Promise.resolve();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+
+    bridge.emit('VKWebAppBannerAdClosedByUser', closedByUserPayload);
+    resolveShow?.({ result: true });
+    await expect(showPromise).resolves.toBe(true);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('does not treat VKWebAppBannerAdUpdated as a banner close', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+    await platform.showBanner();
+
+    bridge.emit('VKWebAppBannerAdUpdated', {
+      result: true,
+      ...closedByUserPayload,
+    });
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    platform.dispose();
   });
 });

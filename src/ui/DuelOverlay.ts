@@ -33,6 +33,34 @@ function createButton(variantClass: string, label: string, ariaLabel: string): H
   return button;
 }
 
+const STAR_PATH =
+  'M12 2.8l2.83 5.9 6.47.83-4.76 4.5 1.22 6.37L12 17.1l-5.76 3.3 1.22-6.37-4.76-4.5 6.47-.83z';
+
+const ICON_SVG_ATTRIBUTES =
+  'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"';
+
+const REPLAY_ICON_SVG = `<svg ${ICON_SVG_ATTRIBUTES}><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg>`;
+const HOME_ICON_SVG = `<svg ${ICON_SVG_ATTRIBUTES}><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>`;
+const WRENCH_ICON_SVG = `<svg ${ICON_SVG_ATTRIBUTES}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>`;
+
+function createIconButton(title: string, ariaLabel: string, iconSvg: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'duel-overlay__icon-button';
+  button.title = title;
+  button.setAttribute('aria-label', ariaLabel);
+  button.innerHTML = iconSvg;
+  return button;
+}
+
+function createStar(): HTMLSpanElement {
+  const star = document.createElement('span');
+  star.className = 'duel-overlay__star';
+  star.setAttribute('aria-hidden', 'true');
+  star.innerHTML = `<svg viewBox="0 0 24 24" focusable="false"><path d="${STAR_PATH}"/></svg>`;
+  return star;
+}
+
 function resolveOutcome(snapshot: DuelSnapshot): DuelOutcome {
   if (snapshot.outcome !== null) {
     return snapshot.outcome;
@@ -58,13 +86,10 @@ export class DuelOverlay {
   private readonly pauseView: HTMLDivElement;
   private readonly resultView: HTMLDivElement;
   private readonly resultTitle: HTMLHeadingElement;
-  private readonly playerScoreElement: HTMLSpanElement;
-  private readonly aiScoreElement: HTMLSpanElement;
-  private readonly scoreSummary: HTMLDivElement;
-  private readonly rewardSummary: HTMLDivElement;
-  private readonly rewardEarned: HTMLParagraphElement;
-  private readonly rewardBalance: HTMLParagraphElement;
-  private readonly rewardWarning: HTMLParagraphElement;
+  private readonly rewardStarsRow: HTMLDivElement;
+  private readonly rewardStars: HTMLSpanElement[];
+  private readonly rewardStatus: HTMLParagraphElement;
+  private readonly rewardAnnouncement: HTMLParagraphElement;
   private readonly resumeButton: HTMLButtonElement;
   private readonly restartButton: HTMLButtonElement;
   private readonly resultUpgradesButton: HTMLButtonElement;
@@ -96,6 +121,7 @@ export class DuelOverlay {
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-modal', 'true');
     this.panel.setAttribute('aria-labelledby', this.pauseTitleId);
+    this.panel.tabIndex = -1;
 
     this.pauseView = document.createElement('div');
     this.pauseView.className = 'duel-overlay__view duel-overlay__view--pause';
@@ -125,75 +151,44 @@ export class DuelOverlay {
     this.resultTitle.className = 'duel-overlay__title';
     this.resultTitle.id = this.resultTitleId;
 
-    this.scoreSummary = document.createElement('div');
-    this.scoreSummary.className = 'duel-overlay__score';
-    this.scoreSummary.setAttribute('role', 'group');
-    const playerSide = document.createElement('div');
-    playerSide.className = 'duel-overlay__score-side';
-    const playerLabel = document.createElement('span');
-    playerLabel.className = 'duel-overlay__score-label';
-    playerLabel.textContent = 'Вы';
-    this.playerScoreElement = document.createElement('span');
-    this.playerScoreElement.className = 'duel-overlay__score-value';
-    playerSide.append(playerLabel, this.playerScoreElement);
+    this.rewardStarsRow = document.createElement('div');
+    this.rewardStarsRow.className = 'duel-overlay__stars';
+    this.rewardStarsRow.setAttribute('role', 'group');
+    this.rewardStars = [createStar(), createStar(), createStar()];
+    this.rewardStarsRow.append(...this.rewardStars);
 
-    const separator = document.createElement('span');
-    separator.className = 'duel-overlay__score-separator';
-    separator.setAttribute('aria-hidden', 'true');
-    separator.textContent = ':';
+    this.rewardStatus = document.createElement('p');
+    this.rewardStatus.className = 'duel-overlay__reward-status';
+    this.rewardStatus.setAttribute('role', 'status');
+    this.rewardStatus.hidden = true;
 
-    const aiSide = document.createElement('div');
-    aiSide.className = 'duel-overlay__score-side';
-    const aiLabel = document.createElement('span');
-    aiLabel.className = 'duel-overlay__score-label';
-    aiLabel.textContent = 'Соперник';
-    this.aiScoreElement = document.createElement('span');
-    this.aiScoreElement.className = 'duel-overlay__score-value';
-    aiSide.append(aiLabel, this.aiScoreElement);
-    this.scoreSummary.append(playerSide, separator, aiSide);
-
-    this.rewardSummary = document.createElement('div');
-    this.rewardSummary.className = 'duel-overlay__reward';
-    this.rewardSummary.setAttribute('role', 'group');
-    this.rewardSummary.setAttribute('aria-label', 'Награда за дуэль');
-    this.rewardSummary.setAttribute('aria-live', 'polite');
-    this.rewardSummary.hidden = true;
-    this.rewardEarned = document.createElement('p');
-    this.rewardEarned.className = 'duel-overlay__reward-earned';
-    this.rewardBalance = document.createElement('p');
-    this.rewardBalance.className = 'duel-overlay__reward-balance';
-    this.rewardWarning = document.createElement('p');
-    this.rewardWarning.className = 'duel-overlay__reward-warning';
-    this.rewardWarning.setAttribute('role', 'alert');
-    this.rewardWarning.hidden = true;
-    this.rewardSummary.append(this.rewardEarned, this.rewardBalance, this.rewardWarning);
+    this.rewardAnnouncement = document.createElement('p');
+    this.rewardAnnouncement.className = 'duel-overlay__reward-announcement visually-hidden';
+    this.rewardAnnouncement.setAttribute('role', 'status');
 
     const resultActions = document.createElement('div');
-    resultActions.className = 'duel-overlay__actions';
-    this.restartButton = createButton(
-      'duel-button--primary',
-      'Ещё раз',
-      'Сыграть ещё раз',
-    );
-    this.resultUpgradesButton = createButton(
-      'duel-button--secondary',
-      'Улучшения',
-      'Открыть улучшения',
-    );
-    this.resultMissionsButton = createButton(
-      'duel-button--secondary',
+    resultActions.className = 'duel-overlay__icon-actions';
+    this.restartButton = createIconButton('Ещё раз', 'Сыграть ещё раз', REPLAY_ICON_SVG);
+    this.resultMissionsButton = createIconButton(
       'К миссиям',
       'Вернуться к миссиям',
+      HOME_ICON_SVG,
+    );
+    this.resultUpgradesButton = createIconButton(
+      'Улучшения',
+      'Открыть улучшения',
+      WRENCH_ICON_SVG,
     );
     resultActions.append(
       this.restartButton,
-      this.resultUpgradesButton,
       this.resultMissionsButton,
+      this.resultUpgradesButton,
     );
     this.resultView.append(
       this.resultTitle,
-      this.scoreSummary,
-      this.rewardSummary,
+      this.rewardStarsRow,
+      this.rewardStatus,
+      this.rewardAnnouncement,
       resultActions,
     );
 
@@ -241,17 +236,10 @@ export class DuelOverlay {
     }
 
     const outcome = resolveOutcome(snapshot);
-    const resultKey = `${outcome}:${snapshot.playerScore}:${snapshot.aiScore}`;
-    if (resultKey !== this.lastResultKey) {
-      this.lastResultKey = resultKey;
+    if (outcome !== this.lastResultKey) {
+      this.lastResultKey = outcome;
       this.resultTitle.textContent = OUTCOME_TITLES[outcome];
       this.panel.dataset.outcome = outcome;
-      this.playerScoreElement.textContent = String(snapshot.playerScore);
-      this.aiScoreElement.textContent = String(snapshot.aiScore);
-      this.scoreSummary.setAttribute(
-        'aria-label',
-        `Итоговый счёт. Вы: ${snapshot.playerScore}. Соперник: ${snapshot.aiScore}.`,
-      );
     }
 
     this.renderReward(reward);
@@ -265,7 +253,21 @@ export class DuelOverlay {
     this.open();
 
     if (shouldMoveFocus) {
-      this.restartButton.focus({ preventScroll: true });
+      this.focusResultDefault();
+    }
+  }
+
+  setResultActionsEnabled(enabled: boolean): void {
+    if (this.disposed) {
+      return;
+    }
+    this.resultView.setAttribute('aria-busy', String(!enabled));
+    this.restartButton.disabled = !enabled;
+    this.resultMissionsButton.disabled = !enabled;
+    this.resultUpgradesButton.disabled = !enabled;
+
+    if (!enabled && this.mode === 'result' && this.resultView.contains(document.activeElement)) {
+      this.panel.focus({ preventScroll: true });
     }
   }
 
@@ -306,34 +308,53 @@ export class DuelOverlay {
     if (!reward) {
       if (this.lastRewardKey !== 'saving') {
         this.lastRewardKey = 'saving';
-        this.rewardSummary.hidden = false;
-        this.rewardSummary.dataset.state = 'saving';
-        this.rewardEarned.textContent = 'Сохранение…';
-        this.rewardBalance.hidden = true;
-        this.rewardBalance.textContent = '';
-        this.rewardWarning.hidden = true;
-        this.rewardWarning.textContent = '';
+        this.setEarnedStars(0);
+        this.rewardStarsRow.setAttribute('aria-label', 'Награда за дуэль ещё не начислена');
+        this.rewardAnnouncement.textContent = '';
+        this.rewardStatus.setAttribute('role', 'status');
+        this.rewardStatus.hidden = false;
+        this.rewardStatus.removeAttribute('data-tone');
+        this.rewardStatus.textContent = 'Сохранение награды…';
       }
       return;
     }
 
-    const rewardKey = `${reward.earned}:${reward.balance}:${reward.persisted}`;
+    const rewardKey = `${reward.earned}:${reward.persisted}`;
     if (rewardKey === this.lastRewardKey) {
       return;
     }
 
     this.lastRewardKey = rewardKey;
-    this.rewardSummary.hidden = false;
-    this.rewardSummary.dataset.state = 'resolved';
-    this.rewardEarned.textContent = `Получено: ${reward.earned} очков награды`;
-    this.rewardBalance.hidden = false;
-    this.rewardBalance.textContent = `Новый баланс: ${reward.balance} очков награды`;
+    this.setEarnedStars(reward.earned);
+    this.rewardStarsRow.setAttribute(
+      'aria-label',
+      `Награда за дуэль: ${reward.earned} из 3 звёзд`,
+    );
+    this.rewardAnnouncement.textContent = `Награда за дуэль: ${reward.earned} из 3 звёзд`;
     if (reward.persisted === false) {
-      this.rewardWarning.hidden = false;
-      this.rewardWarning.textContent = 'Не сохранено';
+      this.rewardStatus.setAttribute('role', 'alert');
+      this.rewardStatus.hidden = false;
+      this.rewardStatus.dataset.tone = 'alert';
+      this.rewardStatus.textContent = 'Не сохранено';
     } else {
-      this.rewardWarning.hidden = true;
-      this.rewardWarning.textContent = '';
+      this.rewardStatus.setAttribute('role', 'status');
+      this.rewardStatus.hidden = true;
+      this.rewardStatus.removeAttribute('data-tone');
+      this.rewardStatus.textContent = '';
+    }
+  }
+
+  private setEarnedStars(earned: number): void {
+    this.rewardStars.forEach((star, index) => {
+      star.dataset.filled = index < earned ? 'true' : 'false';
+    });
+  }
+
+  private focusResultDefault(): void {
+    if (!this.restartButton.disabled) {
+      this.restartButton.focus({ preventScroll: true });
+    } else {
+      this.panel.focus({ preventScroll: true });
     }
   }
 
@@ -417,6 +438,10 @@ export class DuelOverlay {
     const first = buttons[0];
     const last = buttons[buttons.length - 1];
     if (!first || !last) {
+      event.preventDefault();
+      if (document.activeElement !== this.panel) {
+        this.panel.focus({ preventScroll: true });
+      }
       return;
     }
 

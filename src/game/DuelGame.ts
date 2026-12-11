@@ -22,7 +22,7 @@ import { DuelOverlay } from '../ui/DuelOverlay';
 import { MissionScreen } from '../ui/MissionScreen';
 import { PALETTE } from './palette';
 import { MISSIONS } from './config/missions';
-import { getPlayerModifiers } from './config/upgrades';
+import { getHitScore, getPlayerModifiers } from './config/upgrades';
 import type { Progression } from './progression/Progression';
 import { UpgradeScreen } from '../ui/UpgradeScreen';
 import type { MissionDefinition } from './config/missions';
@@ -37,6 +37,9 @@ import type {
   Vec3,
 } from './types';
 import type { DuelSnapshot } from './simulation/DuelState';
+import type { GamePlatform } from '../platform/Platform';
+
+type GameAds = Pick<GamePlatform, 'showInterstitial' | 'showBanner' | 'hideBanner'>;
 
 export type DuelStatusKind = 'ready' | 'busy' | 'paused' | 'result' | 'error';
 
@@ -55,6 +58,12 @@ const ZONE_LABELS = {
   body: 'Туловище',
   legs: 'Ноги',
 } as const;
+
+const NO_ADS: GameAds = {
+  showInterstitial: () => Promise.resolve(false),
+  showBanner: () => Promise.resolve(false),
+  hideBanner: () => Promise.resolve(false),
+};
 
 export class DuelGame {
   private readonly winter: WinterScene;
@@ -76,6 +85,7 @@ export class DuelGame {
   private readonly opponentZones: HitZone[];
   private readonly onStatus: (message: string, kind: DuelStatusKind) => void;
   private readonly onAudioChange: (enabled: boolean) => void;
+  private readonly ads: GameAds;
 
   private state: DuelState | null = null;
   private ai: AiController | null = null;
@@ -91,6 +101,7 @@ export class DuelGame {
   private externalPaused = false;
   private userPaused = false;
   private resultShown = false;
+  private resultAdPending = false;
   private disposed = false;
   private lastStatus = '';
   private lastStatusKind: DuelStatusKind = 'ready';
@@ -100,9 +111,11 @@ export class DuelGame {
     onStatus: (message: string, kind: DuelStatusKind) => void,
     progression: Progression,
     onAudioChange: (enabled: boolean) => void = () => undefined,
+    ads: GameAds = NO_ADS,
   ) {
     this.onStatus = onStatus;
     this.onAudioChange = onAudioChange;
+    this.ads = ads;
     this.progression = progression;
     const winter = new WinterScene(container);
     let input: ThrowInputController | undefined;
@@ -260,6 +273,7 @@ export class DuelGame {
     this.missionScreen.dispose();
     this.upgradeScreen.dispose();
     this.audio.setBackgroundActive(false);
+    void this.ads.hideBanner();
     void this.audio.dispose();
     this.hitEffect.reset();
     this.winter.setFrameUpdate(null);
@@ -283,13 +297,18 @@ export class DuelGame {
     }
 
     this.audio.setBackgroundActive(false);
+    void this.ads.hideBanner();
     this.winter.setEnvironment(mission.environment);
     this.currentMission = mission;
     this.currentDuelId = this.createDuelId(mission.id);
     this.playerModifiers = getPlayerModifiers(this.progression.getSnapshot().upgradeLevels);
     this.attempt += 1;
     this.state = new DuelState(mission.durationSeconds);
-    this.ai = new AiController(BALANCE.aiSeed + mission.seedOffset + this.attempt, mission.ai);
+    this.ai = new AiController(BALANCE.aiSeed + mission.seedOffset + this.attempt, {
+      minIntervalSeconds: mission.ai.minIntervalSeconds * this.playerModifiers.aiIntervalMultiplier,
+      maxIntervalSeconds: mission.ai.maxIntervalSeconds * this.playerModifiers.aiIntervalMultiplier,
+      aimErrorMeters: mission.ai.aimErrorMeters * this.playerModifiers.aiAimErrorMultiplier,
+    });
     this.mode = 'duel';
     this.audio.setBackgroundActive(true);
     this.resultShown = false;
@@ -302,6 +321,7 @@ export class DuelGame {
     this.hitEffect.reset();
     this.missionScreen.hide();
     this.upgradeScreen.hide();
+    this.overlay.setResultActionsEnabled(true);
     this.overlay.hide();
     this.hud.setVisible(true);
     this.hud.update(this.state.getSnapshot());
@@ -312,16 +332,56 @@ export class DuelGame {
   }
 
   private readonly handleRestart = (): void => {
-    if (this.resultShown || this.userPaused) {
+    if (!this.resultAdPending && (this.resultShown || this.userPaused)) {
       this.startMission(this.currentMission.id);
     }
   };
 
   private readonly handleMissions = (): void => {
+    if (this.shouldShowResultAd()) {
+      this.startResultAdTransition('missions');
+      return;
+    }
     this.showMission();
   };
 
   private readonly handleUpgrades = (): void => {
+    if (this.shouldShowResultAd()) {
+      this.startResultAdTransition('upgrades');
+      return;
+    }
+    this.showUpgrades();
+  };
+
+  private shouldShowResultAd(): boolean {
+    if (this.disposed || this.mode !== 'duel' || !this.resultShown) {
+      return false;
+    }
+    const snapshot = this.state?.getSnapshot();
+    return snapshot?.outcome === 'win';
+  }
+
+  private startResultAdTransition(target: 'missions' | 'upgrades'): void {
+    if (this.resultAdPending) {
+      return;
+    }
+
+    this.resultAdPending = true;
+    this.overlay.setResultActionsEnabled(false);
+    void this.ads.showInterstitial().catch(() => false).then(() => {
+      this.resultAdPending = false;
+      if (this.disposed || this.mode !== 'duel' || !this.resultShown) {
+        return;
+      }
+      if (target === 'missions') {
+        this.showMission();
+      } else {
+        this.showUpgrades();
+      }
+    });
+  }
+
+  private showUpgrades(): void {
     if (
       this.disposed ||
       this.mode === 'upgrades' ||
@@ -342,6 +402,7 @@ export class DuelGame {
       this.progression.getUpgradeViews(),
       this.progression.getSnapshot().rewardPoints,
     );
+    void this.ads.showBanner();
     const issue = this.getPersistenceIssue();
     this.emitStatus(
       issue === 'load'
@@ -361,27 +422,32 @@ export class DuelGame {
     }
 
     this.upgradeScreen.setBusy(true);
-    const result = await this.progression.purchase(upgradeId);
-    if (this.disposed || this.mode !== 'upgrades') {
-      return;
-    }
+    try {
+      const result = await this.progression.purchase(upgradeId);
+      if (this.disposed || this.mode !== 'upgrades') {
+        return;
+      }
 
-    this.playerModifiers = getPlayerModifiers(this.progression.getSnapshot().upgradeLevels);
-    this.upgradeScreen.show(
-      this.progression.getUpgradeViews(),
-      this.progression.getSnapshot().rewardPoints,
-    );
-    this.upgradeScreen.setBusy(false);
-
-    if (result.ok) {
-      this.emitStatus(
-        result.persisted ? 'Улучшение куплено' : 'Куплено, но не сохранено',
-        result.persisted ? 'ready' : 'error',
+      this.playerModifiers = getPlayerModifiers(this.progression.getSnapshot().upgradeLevels);
+      this.upgradeScreen.show(
+        this.progression.getUpgradeViews(),
+        this.progression.getSnapshot().rewardPoints,
       );
-    } else if (result.reason === 'load-failed') {
-      this.emitStatus('Не удалось загрузить сохранение', 'error');
-    } else {
-      this.emitStatus('Покупка сейчас недоступна', 'ready');
+
+      if (result.ok) {
+        this.emitStatus(
+          result.persisted ? 'Улучшение куплено' : 'Куплено, но не сохранено',
+          result.persisted ? 'ready' : 'error',
+        );
+      } else if (result.reason === 'load-failed') {
+        this.emitStatus('Не удалось загрузить сохранение', 'error');
+      } else {
+        this.emitStatus('Покупка сейчас недоступна', 'ready');
+      }
+    } finally {
+      if (!this.disposed && this.mode === 'upgrades') {
+        this.upgradeScreen.setBusy(false);
+      }
     }
   };
 
@@ -575,8 +641,9 @@ export class DuelGame {
     );
 
     const zones = projectile.owner === 'player' ? this.opponentZones : this.playerZones;
-    const hit = findSweptHit(previous, next, BALANCE.snowballRadius, zones);
-    const groundTime = this.getGroundContactTime(previous, next);
+    const snowballRadius = this.getSnowballRadius(projectile.owner);
+    const hit = findSweptHit(previous, next, snowballRadius, zones);
+    const groundTime = this.getGroundContactTime(previous, next, snowballRadius);
 
     if (hit && (groundTime === null || hit.time <= groundTime)) {
       this.resolveHit(projectile.owner, hit);
@@ -607,19 +674,20 @@ export class DuelGame {
       return;
     }
 
-    this.state.addScore(owner, hit.points);
+    const points = getHitScore(owner, hit.kind, this.playerModifiers);
+    this.state.addScore(owner, points);
     this.audio.playSnowballHit();
     this.hitEffect.play(hit.position);
     if (owner === 'player') {
       this.opponent.playHit();
       this.emitStatus(
-        `${ZONE_LABELS[hit.kind]}: +${hit.points} баллов`,
+        `${ZONE_LABELS[hit.kind]}: +${points} баллов`,
         this.canAcceptThrow() ? 'ready' : 'busy',
       );
     } else {
       this.player.playHit();
       this.emitStatus(
-        `Соперник: +${hit.points} баллов`,
+        `Соперник: +${points} баллов`,
         this.canAcceptThrow() ? 'ready' : 'busy',
       );
     }
@@ -643,6 +711,7 @@ export class DuelGame {
     }
 
     view.setPosition(command.origin);
+    view.setRadiusMultiplier(this.getSnowballRadius(owner) / BALANCE.snowballRadius);
     view.setVisible(true);
     this.activeProjectiles.push({
       id: this.nextProjectileId,
@@ -667,6 +736,7 @@ export class DuelGame {
     this.currentDuelId = null;
     this.userPaused = false;
     this.resultShown = false;
+    this.resultAdPending = false;
     this.clearProjectiles();
     this.player.reset();
     this.opponent.reset();
@@ -681,6 +751,7 @@ export class DuelGame {
       this.progression.getMissionViews(),
       this.progression.getSnapshot().rewardPoints,
     );
+    void this.ads.showBanner();
     const issue = this.getPersistenceIssue();
     this.emitStatus(
       issue === 'load'
@@ -785,9 +856,14 @@ export class DuelGame {
     );
   }
 
-  private getGroundContactTime(previous: Vec3, next: Vec3): number | null {
-    const previousClearance = previous.y - BALANCE.snowballRadius;
-    const nextClearance = next.y - BALANCE.snowballRadius;
+  private getSnowballRadius(owner: Participant): number {
+    return BALANCE.snowballRadius +
+      (owner === 'player' ? this.playerModifiers.snowballRadiusBonus : 0);
+  }
+
+  private getGroundContactTime(previous: Vec3, next: Vec3, snowballRadius: number): number | null {
+    const previousClearance = previous.y - snowballRadius;
+    const nextClearance = next.y - snowballRadius;
 
     if (previousClearance >= 0 && nextClearance <= 0 && previousClearance !== nextClearance) {
       return previousClearance / (previousClearance - nextClearance);

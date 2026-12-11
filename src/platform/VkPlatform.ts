@@ -18,6 +18,8 @@ export type VkBridgeClient = Omit<VkStorageBridgeClient, 'send'> & {
 
 export const VK_INIT_TIMEOUT_MS = 10_000;
 
+export const VK_AD_TIMEOUT_MS = 10_000;
+
 export const VK_SAFE_AREA_INSET_VARS = {
   top: '--vk-safe-area-inset-top',
   right: '--vk-safe-area-inset-right',
@@ -65,6 +67,12 @@ export class VkPlatform implements GamePlatform {
   private latestConfig: ParentConfigData | null = null;
   private latestApiHost: string | null = null;
   private hasAppliedInsets = false;
+  private bannerChain: Promise<unknown> = Promise.resolve();
+  private bannerInFlight: { kind: 'show' | 'hide'; promise: Promise<boolean> } | null = null;
+  private bannerVisible = false;
+  private bannerShowInFlight = false;
+  private bannerHideInFlight = false;
+  private bannerRevision = 0;
 
   constructor(bridge: VkBridgeClient = defaultBridge) {
     this.bridge = bridge;
@@ -112,6 +120,52 @@ export class VkPlatform implements GamePlatform {
     };
   }
 
+  showInterstitial(): Promise<boolean> {
+    if (this.disposed) {
+      return Promise.resolve(false);
+    }
+
+    return this.requestWithTimeout('VKWebAppShowNativeAds', () =>
+      this.bridge.send('VKWebAppShowNativeAds', { ad_format: 'interstitial' }),
+    ).then((response) => this.resolveAdResult('VKWebAppShowNativeAds', response));
+  }
+
+  showBanner(): Promise<boolean> {
+    if (this.disposed) {
+      return Promise.resolve(false);
+    }
+
+    const inFlight = this.bannerInFlight;
+    if (inFlight) {
+      if (inFlight.kind === 'show') {
+        return inFlight.promise;
+      }
+      return this.enqueueBannerOp('show');
+    }
+    if (this.bannerVisible) {
+      return Promise.resolve(true);
+    }
+    return this.enqueueBannerOp('show');
+  }
+
+  hideBanner(): Promise<boolean> {
+    if (this.disposed) {
+      return Promise.resolve(false);
+    }
+
+    const inFlight = this.bannerInFlight;
+    if (inFlight) {
+      if (inFlight.kind === 'hide') {
+        return inFlight.promise;
+      }
+      return this.enqueueBannerOp('hide');
+    }
+    if (!this.bannerVisible) {
+      return Promise.resolve(true);
+    }
+    return this.enqueueBannerOp('hide');
+  }
+
   dispose(): void {
     if (this.disposed) {
       return;
@@ -122,6 +176,139 @@ export class VkPlatform implements GamePlatform {
     this.listeners.clear();
     if (this.hasAppliedInsets) {
       this.clearInsets();
+    }
+    if (!this.bannerHideInFlight && (this.bannerVisible || this.bannerShowInFlight)) {
+      this.bannerVisible = false;
+      this.hideBannerOnDispose();
+    }
+  }
+
+  private async requestWithTimeout<T>(operation: string, send: () => Promise<T>): Promise<T | null> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await new Promise<T | null>((resolve) => {
+        let settled = false;
+        const finish = (value: T | null): void => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          resolve(value);
+        };
+
+        timer = setTimeout(() => {
+          console.warn(`${operation} timed out after ${VK_AD_TIMEOUT_MS} ms`);
+          finish(null);
+        }, VK_AD_TIMEOUT_MS);
+
+        let request: Promise<T>;
+        try {
+          request = Promise.resolve(send());
+        } catch (error) {
+          console.warn(`${operation} failed`, error);
+          finish(null);
+          return;
+        }
+        request.then(
+          (response) => finish(response),
+          (error: unknown) => {
+            if (!settled) {
+              console.warn(`${operation} failed`, error);
+            }
+            finish(null);
+          },
+        );
+      });
+    } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+  }
+
+  private resolveAdResult(operation: string, response: unknown): boolean {
+    if (response === null) {
+      return false;
+    }
+
+    const succeeded = isRecord(response) && response.result === true;
+    if (!succeeded) {
+      console.warn(`${operation} failed`, response);
+    }
+    return succeeded;
+  }
+
+  private enqueueBannerOp(kind: 'show' | 'hide'): Promise<boolean> {
+    const promise = this.bannerChain.then(() => this.performBannerOp(kind));
+    this.bannerChain = promise.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    const inFlight = { kind, promise };
+    this.bannerInFlight = inFlight;
+    void promise.then(() => {
+      if (this.bannerInFlight === inFlight) {
+        this.bannerInFlight = null;
+      }
+    });
+    return promise;
+  }
+
+  private async performBannerOp(kind: 'show' | 'hide'): Promise<boolean> {
+    if (this.disposed) {
+      return false;
+    }
+    if (kind === 'show' ? this.bannerVisible : !this.bannerVisible) {
+      return true;
+    }
+
+    const method = kind === 'show' ? 'VKWebAppShowBannerAd' : 'VKWebAppHideBannerAd';
+    const inFlightFlag = kind === 'show' ? 'bannerShowInFlight' : 'bannerHideInFlight';
+    const revision = this.bannerRevision;
+    let response: unknown;
+    try {
+      this[inFlightFlag] = true;
+      response = await this.requestWithTimeout(method, () =>
+        kind === 'show'
+          ? this.bridge.send('VKWebAppShowBannerAd', { banner_location: 'bottom' })
+          : this.bridge.send('VKWebAppHideBannerAd', {}),
+      );
+    } finally {
+      this[inFlightFlag] = false;
+    }
+
+    if (response === null) {
+      return false;
+    }
+
+    const succeeded = isRecord(response) && response.result === true;
+    if (!succeeded) {
+      console.warn(`${method} failed`, response);
+      return false;
+    }
+
+    if (!this.disposed && this.bannerRevision === revision) {
+      this.bannerVisible = kind === 'show';
+    }
+    return true;
+  }
+
+  private handleBannerClosedByUser(): void {
+    this.bannerRevision += 1;
+    this.bannerVisible = false;
+  }
+
+  private hideBannerOnDispose(): void {
+    try {
+      Promise.resolve(this.bridge.send('VKWebAppHideBannerAd', {})).then(undefined, () => undefined);
+    } catch {
+      // Best-effort cleanup: a failing hide during dispose must not break disposal.
     }
   }
 
@@ -221,6 +408,9 @@ export class VkPlatform implements GamePlatform {
           if (isParentConfigData(event.detail.data)) {
             this.applyConfig(event.detail.data);
           }
+          break;
+        case 'VKWebAppBannerAdClosedByUser':
+          this.handleBannerClosedByUser();
           break;
       }
     } catch (error) {
