@@ -11,6 +11,7 @@ import type {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   VK_AD_TIMEOUT_MS,
+  VK_BANNER_INSET_BOTTOM_VAR,
   VK_INIT_TIMEOUT_MS,
   VK_INTERSTITIAL_SHOW_TIMEOUT_MS,
   VK_SHARE_TIMEOUT_MS,
@@ -41,6 +42,18 @@ function createWebConfig(apiHost = 'api.vk.ru'): VKUpdateConfigData {
     api_host: apiHost,
     is_layer: false,
   };
+}
+
+function createBannerPayload(
+  overrides: Record<string, unknown> = {},
+): ReceiveData<'VKWebAppShowBannerAd'> {
+  return {
+    result: true,
+    banner_location: 'bottom',
+    layout_type: 'overlay',
+    banner_height: 80,
+    ...overrides,
+  } as ReceiveData<'VKWebAppShowBannerAd'>;
 }
 
 function createMockBridge(options?: {
@@ -1278,6 +1291,345 @@ describe('VkPlatform banner ads', () => {
     await expect(platform.hideBanner()).resolves.toBe(false);
     expect(bridge.send).not.toHaveBeenCalled();
   });
+
+  it('exports the banner inset variable and applies valid bottom overlay heights from show and Updated', async () => {
+    expect(VK_BANNER_INSET_BOTTOM_VAR).toBe('--vk-banner-inset-bottom');
+    const dom = stubFakeDocument();
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? createBannerPayload() : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 120 }));
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('120px');
+
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 60 }));
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('60px');
+
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    platform.dispose();
+  });
+
+  it('combines safe-area and banner insets and clears them independently', async () => {
+    const dom = stubFakeDocument();
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? createBannerPayload() : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    bridge.emit('VKWebAppUpdateConfig', createMobileConfig({ top: 0, right: 0, bottom: 34, left: 0 }));
+    await platform.showBanner();
+
+    expect(dom.properties.get(VK_SAFE_AREA_INSET_VARS.bottom)).toBe('34px');
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    await platform.hideBanner();
+
+    expect(dom.properties.get(VK_SAFE_AREA_INSET_VARS.bottom)).toBe('34px');
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    platform.dispose();
+    expect(dom.properties.has(VK_SAFE_AREA_INSET_VARS.bottom)).toBe(false);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+  });
+
+  it('keeps a valid Updated received while showBanner is still pending', async () => {
+    const dom = stubFakeDocument();
+    let resolveShow: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd'
+          ? new Promise((resolve) => {
+              resolveShow = resolve;
+            })
+          : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    await Promise.resolve();
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload());
+    resolveShow?.({ result: true });
+
+    await expect(showPromise).resolves.toBe(true);
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+    platform.dispose();
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+  });
+
+  it('clears the inset when the banner layout becomes resize', async () => {
+    const dom = stubFakeDocument();
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? createBannerPayload() : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await platform.showBanner();
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    bridge.emit(
+      'VKWebAppBannerAdUpdated',
+      createBannerPayload({ layout_type: 'resize', banner_height: 50 }),
+    );
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR) ?? '0px').toBe('0px');
+
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload());
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+    await platform.hideBanner();
+
+    dom.style.setProperty.mockClear();
+    bridge.send.mockResolvedValueOnce(createBannerPayload({ layout_type: 'resize', banner_height: 50 }));
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(dom.style.setProperty).not.toHaveBeenCalled();
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR) ?? '0px').toBe('0px');
+    platform.dispose();
+  });
+
+  it('leaves no inset after a failed show', async () => {
+    const dom = stubFakeDocument();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let rejectShow: ((reason: unknown) => void) | undefined;
+    let showCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method !== 'VKWebAppShowBannerAd') {
+          return { result: true };
+        }
+        showCalls += 1;
+        if (showCalls === 1) {
+          return createBannerPayload({ result: false });
+        }
+        return new Promise((_resolve, reject) => {
+          rejectShow = reject;
+        });
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showBanner()).resolves.toBe(false);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    const secondShow = platform.showBanner();
+    await Promise.resolve();
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload());
+    rejectShow?.(new Error('VKWebAppShowBannerAdFailed'));
+    await expect(secondShow).resolves.toBe(false);
+
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('keeps the visible banner inset when hideBanner fails', async () => {
+    const dom = stubFakeDocument();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let hideCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppShowBannerAd') {
+          return createBannerPayload();
+        }
+        hideCalls += 1;
+        if (hideCalls === 1) {
+          return { result: false };
+        }
+        if (hideCalls === 2) {
+          return Promise.reject(new Error('VKWebAppHideBannerAdFailed'));
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    await expect(platform.hideBanner()).resolves.toBe(false);
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    await expect(platform.hideBanner()).resolves.toBe(false);
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    platform.dispose();
+  });
+
+  it('ignores malformed banner heights and non-bottom locations', async () => {
+    const dom = stubFakeDocument();
+    const invalidPayloads = [
+      createBannerPayload({ banner_height: -10 }),
+      createBannerPayload({ banner_height: Number.NaN }),
+      createBannerPayload({ banner_height: Number.POSITIVE_INFINITY }),
+      createBannerPayload({ banner_height: '80' }),
+      createBannerPayload({ banner_height: undefined }),
+      createBannerPayload({ banner_location: 'top' }),
+    ];
+    let showIndex = 0;
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd'
+          ? (invalidPayloads[showIndex++] ?? { result: true })
+          : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    for (let i = 0; i < invalidPayloads.length; i += 1) {
+      await expect(platform.showBanner()).resolves.toBe(true);
+      expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+      await expect(platform.hideBanner()).resolves.toBe(true);
+    }
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    for (const payload of invalidPayloads) {
+      bridge.emit('VKWebAppBannerAdUpdated', payload);
+      expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    }
+    expect(dom.style.setProperty).not.toHaveBeenCalled();
+    platform.dispose();
+  });
+
+  it('clears a zero overlay height and preserves the last valid height for malformed updates', async () => {
+    const dom = stubFakeDocument();
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+    await platform.showBanner();
+
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 80 }));
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 0 }));
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 80 }));
+    for (const payload of [
+      createBannerPayload({ banner_height: -10 }),
+      createBannerPayload({ banner_height: Number.NaN }),
+      createBannerPayload({ banner_height: Number.POSITIVE_INFINITY }),
+      createBannerPayload({ banner_height: '80' }),
+      createBannerPayload({ banner_height: undefined }),
+    ]) {
+      bridge.emit('VKWebAppBannerAdUpdated', payload);
+      expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+    }
+
+    platform.dispose();
+  });
+
+  it('does not restore the inset from late Updated events around a successful hide', async () => {
+    const dom = stubFakeDocument();
+    let resolveHide: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd'
+          ? createBannerPayload()
+          : new Promise((resolve) => {
+              resolveHide = resolve;
+            }),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await platform.showBanner();
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    const hidePromise = platform.hideBanner();
+    await Promise.resolve();
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 100 }));
+    resolveHide?.({ result: true });
+    await expect(hidePromise).resolves.toBe(true);
+
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 100 }));
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    platform.dispose();
+  });
+
+  it('does not apply an inset when a pending show is followed by a queued hide', async () => {
+    const dom = stubFakeDocument();
+    let resolveShow: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd'
+          ? new Promise((resolve) => {
+              resolveShow = resolve;
+            })
+          : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const showPromise = platform.showBanner();
+    const hidePromise = platform.hideBanner();
+    await Promise.resolve();
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload());
+    resolveShow?.(createBannerPayload());
+
+    await expect(showPromise).resolves.toBe(true);
+    await expect(hidePromise).resolves.toBe(true);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+    platform.dispose();
+  });
+
+  it('handles banner inset updates safely when document is unavailable', async () => {
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd' ? createBannerPayload() : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(() => {
+      bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 100 }));
+      bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ layout_type: 'resize' }));
+    }).not.toThrow();
+    await expect(platform.hideBanner()).resolves.toBe(true);
+    expect(() => platform.dispose()).not.toThrow();
+  });
+
+  it('clears the inset on dispose and performs no further DOM writes from late events', async () => {
+    const dom = stubFakeDocument();
+    let resolveShow: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: (method) =>
+        method === 'VKWebAppShowBannerAd'
+          ? new Promise((resolve) => {
+              resolveShow = resolve;
+            })
+          : { result: true },
+    });
+    const platform = new VkPlatform(bridge.client);
+    const subscribedHandler = bridge.subscribe.mock.calls[0]?.[0];
+    expect(subscribedHandler).toBeDefined();
+
+    const showPromise = platform.showBanner();
+    await Promise.resolve();
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload());
+    platform.dispose();
+
+    const bannerMutations = () =>
+      [...dom.style.setProperty.mock.calls, ...dom.style.removeProperty.mock.calls].filter(
+        ([name]) => name === VK_BANNER_INSET_BOTTOM_VAR,
+      );
+    const mutationsAtDispose = bannerMutations().length;
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    resolveShow?.(createBannerPayload());
+    await expect(showPromise).resolves.toBe(true);
+    subscribedHandler?.({
+      detail: { type: 'VKWebAppBannerAdUpdated', data: createBannerPayload({ banner_height: 120 }) },
+    });
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 120 }));
+    platform.dispose();
+
+    expect(bannerMutations()).toHaveLength(mutationsAtDispose);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+  });
 });
 
 describe('VkPlatform banner ads on dispose', () => {
@@ -1648,5 +2000,51 @@ describe('VkPlatform banner user close', () => {
     await expect(platform.showBanner()).resolves.toBe(true);
     expect(bridge.send).toHaveBeenCalledTimes(1);
     platform.dispose();
+  });
+
+  it('clears the inset on ClosedByUser and ignores late Updated and late show responses', async () => {
+    const dom = stubFakeDocument();
+    let resolveShow: ((value: unknown) => void) | undefined;
+    let showCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method !== 'VKWebAppShowBannerAd') {
+          return { result: true };
+        }
+        showCalls += 1;
+        if (showCalls === 1) {
+          return createBannerPayload();
+        }
+        if (showCalls === 2) {
+          return new Promise((resolve) => {
+            resolveShow = resolve;
+          });
+        }
+        return createBannerPayload({ banner_height: 90 });
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await platform.showBanner();
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('80px');
+
+    bridge.emit('VKWebAppBannerAdClosedByUser', closedByUserPayload);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload({ banner_height: 100 }));
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    const lateShow = platform.showBanner();
+    await Promise.resolve();
+    bridge.emit('VKWebAppBannerAdClosedByUser', closedByUserPayload);
+    bridge.emit('VKWebAppBannerAdUpdated', createBannerPayload());
+    resolveShow?.(createBannerPayload());
+    await expect(lateShow).resolves.toBe(true);
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
+
+    await expect(platform.showBanner()).resolves.toBe(true);
+    expect(dom.properties.get(VK_BANNER_INSET_BOTTOM_VAR)).toBe('90px');
+    platform.dispose();
+    expect(dom.properties.has(VK_BANNER_INSET_BOTTOM_VAR)).toBe(false);
   });
 });

@@ -35,6 +35,8 @@ export const VK_SAFE_AREA_INSET_VARS = {
   left: '--vk-safe-area-inset-left',
 } as const;
 
+export const VK_BANNER_INSET_BOTTOM_VAR = '--vk-banner-inset-bottom';
+
 const INSET_SIDES = ['top', 'right', 'bottom', 'left'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -75,12 +77,14 @@ export class VkPlatform implements GamePlatform {
   private latestConfig: ParentConfigData | null = null;
   private latestApiHost: string | null = null;
   private hasAppliedInsets = false;
+  private hasAppliedBannerInset = false;
   private bannerChain: Promise<unknown> = Promise.resolve();
   private bannerInFlight: { kind: 'show' | 'hide'; promise: Promise<boolean> } | null = null;
   private bannerVisible = false;
   private bannerShowInFlight = false;
   private bannerHideInFlight = false;
   private bannerRevision = 0;
+  private bannerInsetRevision: number | null = null;
   private okApi: OkApi | null = null;
 
   constructor(bridge: VkBridgeClient = defaultBridge, host: VkPlatformHost = 'vk') {
@@ -229,6 +233,7 @@ export class VkPlatform implements GamePlatform {
     if (this.hasAppliedInsets) {
       this.clearInsets();
     }
+    this.resetBannerInset();
     if (!this.bannerHideInFlight && (this.bannerVisible || this.bannerShowInFlight)) {
       this.bannerVisible = false;
       this.hideBannerOnDispose();
@@ -300,6 +305,9 @@ export class VkPlatform implements GamePlatform {
   }
 
   private enqueueBannerOp(kind: 'show' | 'hide'): Promise<boolean> {
+    if (kind === 'show') {
+      this.bannerInsetRevision = this.bannerRevision;
+    }
     const promise = this.bannerChain.then(() => this.performBannerOp(kind));
     this.bannerChain = promise.then(
       () => undefined,
@@ -327,6 +335,9 @@ export class VkPlatform implements GamePlatform {
     const method = kind === 'show' ? 'VKWebAppShowBannerAd' : 'VKWebAppHideBannerAd';
     const inFlightFlag = kind === 'show' ? 'bannerShowInFlight' : 'bannerHideInFlight';
     const revision = this.bannerRevision;
+    if (kind === 'show') {
+      this.bannerInsetRevision = revision;
+    }
     let response: unknown;
     try {
       this[inFlightFlag] = true;
@@ -343,24 +354,52 @@ export class VkPlatform implements GamePlatform {
     }
 
     if (response === null) {
+      if (kind === 'show' && !this.disposed) {
+        this.bannerInsetRevision = null;
+        this.resetBannerInset();
+      }
       return false;
     }
 
     const succeeded = isRecord(response) && response.result === true;
     if (!succeeded) {
       console.warn(`${method} failed`, response);
+      if (kind === 'show' && !this.disposed) {
+        this.bannerInsetRevision = null;
+        this.resetBannerInset();
+      }
       return false;
     }
 
     if (!this.disposed && this.bannerRevision === revision) {
       this.bannerVisible = kind === 'show';
+      if (kind === 'show') {
+        this.applyBannerInsetData(response);
+      } else {
+        this.bannerInsetRevision = null;
+        this.resetBannerInset();
+      }
     }
     return true;
+  }
+
+  private handleBannerAdUpdated(data: unknown): void {
+    if (
+      this.disposed ||
+      this.bannerInsetRevision === null ||
+      this.bannerInsetRevision !== this.bannerRevision ||
+      (!this.bannerVisible && !this.bannerShowInFlight && this.bannerInFlight?.kind !== 'show')
+    ) {
+      return;
+    }
+    this.applyBannerInsetData(data);
   }
 
   private handleBannerClosedByUser(): void {
     this.bannerRevision += 1;
     this.bannerVisible = false;
+    this.bannerInsetRevision = null;
+    this.resetBannerInset();
   }
 
   private hideBannerOnDispose(): void {
@@ -468,6 +507,9 @@ export class VkPlatform implements GamePlatform {
             this.applyConfig(event.detail.data);
           }
           break;
+        case 'VKWebAppBannerAdUpdated':
+          this.handleBannerAdUpdated(event.detail.data);
+          break;
         case 'VKWebAppBannerAdClosedByUser':
           this.handleBannerClosedByUser();
           break;
@@ -530,5 +572,50 @@ export class VkPlatform implements GamePlatform {
     for (const side of INSET_SIDES) {
       root.style.removeProperty(VK_SAFE_AREA_INSET_VARS[side]);
     }
+  }
+
+  private applyBannerInsetData(data: unknown): void {
+    if (!isRecord(data) || data.result !== true || data.banner_location !== 'bottom') {
+      return;
+    }
+    if (data.layout_type === 'resize') {
+      this.resetBannerInset();
+      return;
+    }
+    if (
+      data.layout_type === 'overlay' &&
+      typeof data.banner_height === 'number' &&
+      Number.isFinite(data.banner_height) &&
+      data.banner_height >= 0
+    ) {
+      if (data.banner_height === 0) {
+        this.resetBannerInset();
+      } else {
+        this.applyBannerInset(data.banner_height);
+      }
+    }
+  }
+
+  private applyBannerInset(height: number): void {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) {
+      return;
+    }
+
+    this.hasAppliedBannerInset = true;
+    root.style.setProperty(VK_BANNER_INSET_BOTTOM_VAR, `${height}px`);
+  }
+
+  private resetBannerInset(): void {
+    if (!this.hasAppliedBannerInset) {
+      return;
+    }
+    this.hasAppliedBannerInset = false;
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root) {
+      return;
+    }
+
+    root.style.removeProperty(VK_BANNER_INSET_BOTTOM_VAR);
   }
 }

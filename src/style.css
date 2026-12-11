@@ -57,7 +57,10 @@ body {
   color: var(--color-brown);
   padding: var(--vk-safe-area-inset-top, env(safe-area-inset-top, 0px))
     var(--vk-safe-area-inset-right, env(safe-area-inset-right, 0px))
-    var(--vk-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    calc(
+      var(--vk-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) +
+        var(--vk-banner-inset-bottom, 0px)
+    )
     var(--vk-safe-area-inset-left, env(safe-area-inset-left, 0px));
 }
 
