@@ -1,6 +1,6 @@
 import type { SaveBackend } from '../game/progression/SaveRepository';
 
-export type PlatformKind = 'local' | 'vk';
+export type PlatformKind = 'local' | 'vk' | 'ok';
 
 export type VisibilityChangeListener = (hidden: boolean) => void;
 
@@ -10,6 +10,11 @@ export interface GamePlatform {
   init(): Promise<void>;
   isHidden(): boolean;
   onVisibilityChange(listener: VisibilityChangeListener): () => void;
+  callOkApi(
+    method: string,
+    params?: Record<string, string | number>,
+    scope?: string,
+  ): Promise<unknown>;
   share(): Promise<boolean>;
   showInterstitial(): Promise<boolean>;
   prepareInterstitial(): Promise<boolean>;

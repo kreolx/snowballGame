@@ -6,7 +6,9 @@ import type {
   VKBridgeSubscribeHandler,
 } from '@vkontakte/vk-bridge';
 import type { SaveBackend } from '../game/progression/SaveRepository';
-import type { GamePlatform, VisibilityChangeListener } from './Platform';
+import { OK_APP_URL } from './config';
+import { OkApi } from './OkApi';
+import type { GamePlatform, PlatformKind, VisibilityChangeListener } from './Platform';
 import { VkStorageBackend } from './VkStorageBackend';
 import type { VkBridgeClient as VkStorageBridgeClient } from './VkStorageBackend';
 
@@ -15,6 +17,8 @@ export type VkBridgeClient = Omit<VkStorageBridgeClient, 'send'> & {
   subscribe(listener: VKBridgeSubscribeHandler): void;
   unsubscribe(listener: VKBridgeSubscribeHandler): void;
 };
+
+export type VkPlatformHost = Extract<PlatformKind, 'vk' | 'ok'>;
 
 export const VK_INIT_TIMEOUT_MS = 10_000;
 
@@ -56,7 +60,7 @@ function isParentConfigData(value: unknown): value is ParentConfigData {
 }
 
 export class VkPlatform implements GamePlatform {
-  readonly kind = 'vk';
+  readonly kind: VkPlatformHost;
   readonly saveBackend: SaveBackend;
 
   private readonly bridge: VkBridgeClient;
@@ -77,9 +81,11 @@ export class VkPlatform implements GamePlatform {
   private bannerShowInFlight = false;
   private bannerHideInFlight = false;
   private bannerRevision = 0;
+  private okApi: OkApi | null = null;
 
-  constructor(bridge: VkBridgeClient = defaultBridge) {
+  constructor(bridge: VkBridgeClient = defaultBridge, host: VkPlatformHost = 'vk') {
     this.bridge = bridge;
+    this.kind = host;
     this.saveBackend = new VkStorageBackend({ bridge });
     this.subscribeToBridge();
   }
@@ -124,14 +130,28 @@ export class VkPlatform implements GamePlatform {
     };
   }
 
+  callOkApi(
+    method: string,
+    params?: Record<string, string | number>,
+    scope?: string,
+  ): Promise<unknown> {
+    if (this.disposed || this.kind !== 'ok') {
+      return Promise.reject(new Error('OK API is available only inside Odnoklassniki'));
+    }
+
+    this.okApi ??= new OkApi({ bridge: this.bridge });
+    return this.okApi.call(method, params, scope);
+  }
+
   share(): Promise<boolean> {
     if (this.disposed) {
       return Promise.resolve(false);
     }
 
+    const props = this.kind === 'ok' ? { link: OK_APP_URL } : {};
     return this.requestWithTimeout(
       'VKWebAppShare',
-      () => this.bridge.send('VKWebAppShare', {}),
+      () => this.bridge.send('VKWebAppShare', props),
       VK_SHARE_TIMEOUT_MS,
     ).then((response) => response !== null);
   }
@@ -202,6 +222,7 @@ export class VkPlatform implements GamePlatform {
       return;
     }
     this.disposed = true;
+    this.okApi = null;
     this.finishInit?.();
     this.unsubscribeFromBridge();
     this.listeners.clear();

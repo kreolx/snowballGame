@@ -18,7 +18,8 @@ import {
   VkPlatform,
 } from '../src/platform/VkPlatform';
 import type { VkBridgeClient } from '../src/platform/VkPlatform';
-import { VK_APP_ID } from '../src/platform/config';
+import { OK_APP_URL, VK_APP_ID } from '../src/platform/config';
+import { VkStorageBackend } from '../src/platform/VkStorageBackend';
 
 function createMobileConfig(insets?: MobileUpdateConfigData['insets']): MobileUpdateConfigData {
   return {
@@ -117,6 +118,115 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('VkPlatform host', () => {
+  it('defaults to the vk host when constructed with only a bridge client', () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    expect(platform.kind).toBe('vk');
+    expect(platform.saveBackend).toBeInstanceOf(VkStorageBackend);
+    platform.dispose();
+  });
+
+  it('sets kind from the second host argument and keeps VK storage and init working for ok', async () => {
+    const vkBridge = createMockBridge();
+    const vkPlatform = new VkPlatform(vkBridge.client, 'vk');
+    expect(vkPlatform.kind).toBe('vk');
+    expect(vkPlatform.saveBackend).toBeInstanceOf(VkStorageBackend);
+    vkPlatform.dispose();
+
+    const okBridge = createMockBridge();
+    const okPlatform = new VkPlatform(okBridge.client, 'ok');
+
+    expect(okPlatform.kind).toBe('ok');
+    expect(okPlatform.saveBackend).toBeInstanceOf(VkStorageBackend);
+
+    await expect(okPlatform.init()).resolves.toBeUndefined();
+    expect(okBridge.send).toHaveBeenCalledTimes(1);
+    expect(okBridge.send).toHaveBeenCalledWith('VKWebAppInit', {});
+    okPlatform.dispose();
+  });
+});
+
+describe('VkPlatform callOkApi', () => {
+  it('rejects callOkApi for the default and explicit vk hosts without sending bridge requests', async () => {
+    const bridge = createMockBridge();
+    const defaultPlatform = new VkPlatform(bridge.client);
+    const vkPlatform = new VkPlatform(bridge.client, 'vk');
+
+    await expect(defaultPlatform.callOkApi('users.get')).rejects.toBeInstanceOf(Error);
+    await expect(
+      vkPlatform.callOkApi('users.get', { user_ids: '9007199254740993' }, 'friends'),
+    ).rejects.toBeInstanceOf(Error);
+
+    expect(bridge.send).not.toHaveBeenCalled();
+    defaultPlatform.dispose();
+    vkPlatform.dispose();
+  });
+
+  it('sends only VKWebAppInit on init and lazily runs auth then API call on callOkApi for the ok host', async () => {
+    const localToken = 'ok-local-token-abcdef123456';
+    const apiResponse = [{ uid: 42, first_name: 'Иван' }];
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppGetAuthToken') {
+          return { local_access_token: localToken };
+        }
+        if (method === 'VKWebAppCallAPIMethod') {
+          return { response: apiResponse };
+        }
+        return { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client, 'ok');
+
+    await expect(platform.init()).resolves.toBeUndefined();
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppInit', {});
+
+    await expect(
+      platform.callOkApi('users.get', { user_ids: '9007199254740993' }, 'friends,photos'),
+    ).resolves.toEqual(apiResponse);
+
+    expect(bridge.send).toHaveBeenCalledTimes(3);
+    expect(bridge.send).toHaveBeenNthCalledWith(1, 'VKWebAppInit', {});
+    expect(bridge.send).toHaveBeenNthCalledWith(2, 'VKWebAppGetAuthToken', {
+      app_id: Number(VK_APP_ID),
+      scope: 'friends,photos',
+      append_local: true,
+    });
+    expect(bridge.send).toHaveBeenNthCalledWith(3, 'VKWebAppCallAPIMethod', {
+      method: 'users.get',
+      use_local: true,
+      params: { user_ids: '9007199254740993', access_token: localToken },
+    });
+    platform.dispose();
+  });
+
+  it('rejects callOkApi after dispose without new bridge requests for the ok host', async () => {
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method === 'VKWebAppGetAuthToken') {
+          return { local_access_token: 'ok-local-token' };
+        }
+        return method === 'VKWebAppCallAPIMethod' ? { response: [] } : { result: true };
+      },
+    });
+    const platform = new VkPlatform(bridge.client, 'ok');
+
+    await platform.init();
+    await expect(platform.callOkApi('users.get')).resolves.toEqual([]);
+    expect(bridge.send).toHaveBeenCalledTimes(3);
+
+    platform.dispose();
+
+    await expect(platform.callOkApi('users.get')).rejects.toThrow(
+      'OK API is available only inside Odnoklassniki',
+    );
+    expect(bridge.send).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('VkPlatform init', () => {
@@ -599,6 +709,32 @@ describe('VkPlatform config and safe area insets', () => {
     }).not.toThrow();
     expect(platform.config?.app_id).toBe(VK_APP_ID);
   });
+
+  it('keeps config null after ok init until UpdateConfig and never triggers OK API requests on view or config events', async () => {
+    const dom = stubFakeDocument();
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client, 'ok');
+
+    await platform.init();
+    expect(platform.config).toBeNull();
+
+    bridge.emit('VKWebAppViewHide', {});
+    expect(platform.isHidden()).toBe(true);
+    bridge.emit('VKWebAppViewRestore', {});
+    expect(platform.isHidden()).toBe(false);
+
+    bridge.emit(
+      'VKWebAppUpdateConfig',
+      createMobileConfig({ top: 24, right: 0, bottom: 16, left: 0 }),
+    );
+    expect(platform.config?.app_id).toBe(VK_APP_ID);
+    expect(dom.properties.get(VK_SAFE_AREA_INSET_VARS.top)).toBe('24px');
+
+    const methods = bridge.send.mock.calls.map(([method]) => method);
+    expect(methods).not.toContain('VKWebAppGetAuthToken');
+    expect(methods).not.toContain('VKWebAppCallAPIMethod');
+    platform.dispose();
+  });
 });
 
 describe('VkPlatform dispose', () => {
@@ -719,6 +855,35 @@ describe('VkPlatform sharing', () => {
 
     expect(bridge.send).toHaveBeenCalledTimes(1);
     expect(bridge.send).toHaveBeenCalledWith('VKWebAppShare', {});
+    platform.dispose();
+  });
+
+  it('sends VKWebAppShare without an explicit link for an explicit vk host', async () => {
+    const bridge = createMockBridge({
+      onSend: () => [{ type: 'message', users: [] }],
+    });
+    const platform = new VkPlatform(bridge.client, 'vk');
+
+    await expect(platform.share()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShare', {});
+    platform.dispose();
+  });
+
+  it('sends VKWebAppShare with the OK app link for the ok host and resolves true on success', async () => {
+    const bridge = createMockBridge({
+      onSend: () => [{ type: 'message', users: [] }],
+    });
+    const platform = new VkPlatform(bridge.client, 'ok');
+
+    await expect(platform.share()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShare', { link: OK_APP_URL });
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShare', {
+      link: 'https://ok.ru/app/512005303575',
+    });
     platform.dispose();
   });
 

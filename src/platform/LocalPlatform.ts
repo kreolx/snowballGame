@@ -40,6 +40,14 @@ export class LocalPlatform implements GamePlatform {
     };
   }
 
+  callOkApi(
+    _method: string,
+    _params?: Record<string, string | number>,
+    _scope?: string,
+  ): Promise<unknown> {
+    return Promise.reject(new Error('OK API is available only inside Odnoklassniki'));
+  }
+
   share(): Promise<boolean> {
     return Promise.resolve(false);
   }
