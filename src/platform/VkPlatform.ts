@@ -20,6 +20,10 @@ export const VK_INIT_TIMEOUT_MS = 10_000;
 
 export const VK_AD_TIMEOUT_MS = 10_000;
 
+export const VK_INTERSTITIAL_SHOW_TIMEOUT_MS = 30_000;
+
+export const VK_SHARE_TIMEOUT_MS = 30_000;
+
 export const VK_SAFE_AREA_INSET_VARS = {
   top: '--vk-safe-area-inset-top',
   right: '--vk-safe-area-inset-right',
@@ -120,14 +124,41 @@ export class VkPlatform implements GamePlatform {
     };
   }
 
+  share(): Promise<boolean> {
+    if (this.disposed) {
+      return Promise.resolve(false);
+    }
+
+    return this.requestWithTimeout(
+      'VKWebAppShare',
+      () => this.bridge.send('VKWebAppShare', {}),
+      VK_SHARE_TIMEOUT_MS,
+    ).then((response) => response !== null);
+  }
+
   showInterstitial(): Promise<boolean> {
     if (this.disposed) {
       return Promise.resolve(false);
     }
 
-    return this.requestWithTimeout('VKWebAppShowNativeAds', () =>
-      this.bridge.send('VKWebAppShowNativeAds', { ad_format: 'interstitial' }),
+    return this.requestWithTimeout(
+      'VKWebAppShowNativeAds',
+      () => this.bridge.send('VKWebAppShowNativeAds', { ad_format: 'interstitial' }),
+      VK_INTERSTITIAL_SHOW_TIMEOUT_MS,
     ).then((response) => this.resolveAdResult('VKWebAppShowNativeAds', response));
+  }
+
+  prepareInterstitial(): Promise<boolean> {
+    if (this.disposed) {
+      return Promise.resolve(false);
+    }
+
+    return this.requestWithTimeout(
+      'VKWebAppCheckNativeAds',
+      () => this.bridge.send('VKWebAppCheckNativeAds', { ad_format: 'interstitial' }),
+      VK_AD_TIMEOUT_MS,
+      // { result: false } означает «материалов нет» — штатный ответ, не ошибка.
+    ).then((response) => this.resolveAdResult('VKWebAppCheckNativeAds', response, false));
   }
 
   showBanner(): Promise<boolean> {
@@ -183,7 +214,11 @@ export class VkPlatform implements GamePlatform {
     }
   }
 
-  private async requestWithTimeout<T>(operation: string, send: () => Promise<T>): Promise<T | null> {
+  private async requestWithTimeout<T>(
+    operation: string,
+    send: () => Promise<T>,
+    timeoutMs: number,
+  ): Promise<T | null> {
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       return await new Promise<T | null>((resolve) => {
@@ -201,9 +236,9 @@ export class VkPlatform implements GamePlatform {
         };
 
         timer = setTimeout(() => {
-          console.warn(`${operation} timed out after ${VK_AD_TIMEOUT_MS} ms`);
+          console.warn(`${operation} timed out after ${timeoutMs} ms`);
           finish(null);
-        }, VK_AD_TIMEOUT_MS);
+        }, timeoutMs);
 
         let request: Promise<T>;
         try {
@@ -231,13 +266,13 @@ export class VkPlatform implements GamePlatform {
     }
   }
 
-  private resolveAdResult(operation: string, response: unknown): boolean {
+  private resolveAdResult(operation: string, response: unknown, warnOnFailure = true): boolean {
     if (response === null) {
       return false;
     }
 
     const succeeded = isRecord(response) && response.result === true;
-    if (!succeeded) {
+    if (!succeeded && warnOnFailure) {
       console.warn(`${operation} failed`, response);
     }
     return succeeded;
@@ -274,10 +309,13 @@ export class VkPlatform implements GamePlatform {
     let response: unknown;
     try {
       this[inFlightFlag] = true;
-      response = await this.requestWithTimeout(method, () =>
-        kind === 'show'
-          ? this.bridge.send('VKWebAppShowBannerAd', { banner_location: 'bottom' })
-          : this.bridge.send('VKWebAppHideBannerAd', {}),
+      response = await this.requestWithTimeout(
+        method,
+        () =>
+          kind === 'show'
+            ? this.bridge.send('VKWebAppShowBannerAd', { banner_location: 'bottom' })
+            : this.bridge.send('VKWebAppHideBannerAd', {}),
+        VK_AD_TIMEOUT_MS,
       );
     } finally {
       this[inFlightFlag] = false;

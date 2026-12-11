@@ -10,7 +10,9 @@ export interface GamePlatform {
   init(): Promise<void>;
   isHidden(): boolean;
   onVisibilityChange(listener: VisibilityChangeListener): () => void;
+  share(): Promise<boolean>;
   showInterstitial(): Promise<boolean>;
+  prepareInterstitial(): Promise<boolean>;
   showBanner(): Promise<boolean>;
   hideBanner(): Promise<boolean>;
   dispose(): void;

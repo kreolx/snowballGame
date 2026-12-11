@@ -26,7 +26,7 @@ describe('DuelState initialization and snapshot', () => {
     expect(state.getSnapshot().aiScore).toBe(0);
   });
 
-  it('uses custom durations and supports the approved 60 and 90 second bounds', () => {
+  it('uses custom durations independently of the balance defaults', () => {
     const shortDuel = new DuelState(60, 1, 0.5);
     expect(shortDuel.getSnapshot()).toMatchObject({
       countdownRemainingSeconds: 1,
@@ -105,10 +105,10 @@ describe('countdown and phase transitions', () => {
     expect(state.getSnapshot()).toMatchObject({
       phase: 'playing',
       countdownRemainingSeconds: 0,
-      duelRemainingSeconds: 75,
+      duelRemainingSeconds: BALANCE.duelDurationSeconds,
     });
 
-    for (let index = 0; index < 75 * 60; index += 1) {
+    for (let index = 0; index < BALANCE.duelDurationSeconds * 60; index += 1) {
       state.step(BALANCE.fixedStepSeconds, 0);
     }
     expect(state.getSnapshot()).toMatchObject({
@@ -173,7 +173,7 @@ describe('playing, scoring and duel end', () => {
       phase: 'playing',
       playerScore: 30,
       aiScore: 30,
-      duelRemainingSeconds: 74.5,
+      duelRemainingSeconds: BALANCE.duelDurationSeconds - 0.5,
     });
   });
 

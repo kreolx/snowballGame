@@ -63,11 +63,10 @@ describe('missions catalog', () => {
     expect(environments).toEqual(MISSIONS.map((mission) => mission.id));
   });
 
-  it('keeps every mission duration within 60-90 seconds', () => {
+  it('sets every mission duration to 15 seconds', () => {
+    expect(BALANCE.duelDurationSeconds).toBe(15);
     for (const mission of MISSIONS) {
-      expect(Number.isFinite(mission.durationSeconds)).toBe(true);
-      expect(mission.durationSeconds).toBeGreaterThanOrEqual(60);
-      expect(mission.durationSeconds).toBeLessThanOrEqual(90);
+      expect(mission.durationSeconds).toBe(15);
     }
   });
 

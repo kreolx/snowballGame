@@ -125,9 +125,9 @@ describe('AiController accuracy balance', () => {
     expect(summary.clampedLow / summary.total).toBeLessThan(0.001);
   });
 
-  it('keeps hit rate within 45-60% across full 75-second duels with production duel seeds', () => {
+  it('keeps hit rate within 45-60% across full 15-second duels with production duel seeds', () => {
     const zones = createPlayerZones();
-    const duelCount = 100;
+    const duelCount = 500;
     const stepsPerDuel = Math.round(BALANCE.duelDurationSeconds / BALANCE.fixedStepSeconds);
     const overall = createEmptySummary();
     const duelHitRates: number[] = [];
@@ -157,7 +157,7 @@ describe('AiController accuracy balance', () => {
     const meanDuelHitRate = duelHitRates.reduce((sum, value) => sum + value, 0) / duelCount;
     expect(meanDuelHitRate).toBeGreaterThanOrEqual(TARGET_HIT_RATE_MIN);
     expect(meanDuelHitRate).toBeLessThanOrEqual(TARGET_HIT_RATE_MAX);
-    expect(duelHitRates.every((rate) => rate > 0 && rate < 1)).toBe(true);
+    expect(duelHitRates.some((rate) => rate === 0 || rate === 1)).toBe(true);
     expect(duelHitRates.some((rate) => rate < TARGET_HIT_RATE_MIN)).toBe(true);
     expect(duelHitRates.some((rate) => rate > TARGET_HIT_RATE_MAX)).toBe(true);
   });

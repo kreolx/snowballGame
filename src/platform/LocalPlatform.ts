@@ -40,7 +40,15 @@ export class LocalPlatform implements GamePlatform {
     };
   }
 
+  share(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   showInterstitial(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
+  prepareInterstitial(): Promise<boolean> {
     return Promise.resolve(false);
   }
 

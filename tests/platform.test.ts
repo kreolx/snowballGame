@@ -142,16 +142,20 @@ describe('LocalPlatform', () => {
     expect(platform.isHidden()).toBe(false);
   });
 
-  it('treats advertising calls as unsupported no-ops before and after dispose', async () => {
+  it('treats sharing and advertising calls as unsupported no-ops before and after dispose', async () => {
     const platform = new LocalPlatform();
 
+    await expect(platform.share()).resolves.toBe(false);
     await expect(platform.showInterstitial()).resolves.toBe(false);
+    await expect(platform.prepareInterstitial()).resolves.toBe(false);
     await expect(platform.showBanner()).resolves.toBe(false);
     await expect(platform.hideBanner()).resolves.toBe(false);
 
     platform.dispose();
 
+    await expect(platform.share()).resolves.toBe(false);
     await expect(platform.showInterstitial()).resolves.toBe(false);
+    await expect(platform.prepareInterstitial()).resolves.toBe(false);
     await expect(platform.showBanner()).resolves.toBe(false);
     await expect(platform.hideBanner()).resolves.toBe(false);
     expect(platform.isHidden()).toBe(false);

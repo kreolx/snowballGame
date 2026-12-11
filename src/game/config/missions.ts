@@ -31,7 +31,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'winter-yard',
     title: 'Зимняя площадка',
-    durationSeconds: 75,
+    durationSeconds: 15,
     seedOffset: 0,
     environment: 'winter-yard',
     ai: {
@@ -43,7 +43,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'snowy-park',
     title: 'Снежный парк',
-    durationSeconds: 75,
+    durationSeconds: 15,
     seedOffset: 1000,
     environment: 'snowy-park',
     ai: {
@@ -55,7 +55,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'school-yard',
     title: 'Школьный двор',
-    durationSeconds: 90,
+    durationSeconds: 15,
     seedOffset: 2000,
     environment: 'school-yard',
     ai: {
@@ -67,7 +67,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'forest-clearing',
     title: 'Лесная поляна',
-    durationSeconds: 65,
+    durationSeconds: 15,
     seedOffset: 3000,
     environment: 'forest-clearing',
     ai: {
@@ -79,7 +79,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'frozen-lake',
     title: 'Замёрзшее озеро',
-    durationSeconds: 70,
+    durationSeconds: 15,
     seedOffset: 4000,
     environment: 'frozen-lake',
     ai: {
@@ -91,7 +91,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'mountain-trail',
     title: 'Горная тропа',
-    durationSeconds: 80,
+    durationSeconds: 15,
     seedOffset: 5000,
     environment: 'mountain-trail',
     ai: {
@@ -103,7 +103,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'holiday-tree',
     title: 'Новогодняя ёлка',
-    durationSeconds: 85,
+    durationSeconds: 15,
     seedOffset: 6000,
     environment: 'holiday-tree',
     ai: {
@@ -115,7 +115,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'snow-fortress',
     title: 'Снежная крепость',
-    durationSeconds: 90,
+    durationSeconds: 15,
     seedOffset: 7000,
     environment: 'snow-fortress',
     ai: {
@@ -127,7 +127,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'village-street',
     title: 'Деревенская улица',
-    durationSeconds: 75,
+    durationSeconds: 15,
     seedOffset: 8000,
     environment: 'village-street',
     ai: {
@@ -139,7 +139,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'northern-lights',
     title: 'Северное сияние',
-    durationSeconds: 85,
+    durationSeconds: 15,
     seedOffset: 9000,
     environment: 'northern-lights',
     ai: {
@@ -151,7 +151,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'ice-canyon',
     title: 'Ледяной каньон',
-    durationSeconds: 90,
+    durationSeconds: 15,
     seedOffset: 10000,
     environment: 'ice-canyon',
     ai: {
@@ -163,7 +163,7 @@ export const MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'festival-town',
     title: 'Праздничный город',
-    durationSeconds: 90,
+    durationSeconds: 15,
     seedOffset: 11000,
     environment: 'festival-town',
     ai: {

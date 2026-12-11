@@ -17,6 +17,7 @@ import { SnowballView } from './view/SnowballView';
 import { TrajectoryView } from './view/TrajectoryView';
 import { HitEffectView } from './view/HitEffectView';
 import { AimHud } from '../ui/AimHud';
+import { ThrowTutorial } from '../ui/ThrowTutorial';
 import { DuelHud } from '../ui/DuelHud';
 import { DuelOverlay } from '../ui/DuelOverlay';
 import { MissionScreen } from '../ui/MissionScreen';
@@ -39,7 +40,10 @@ import type {
 import type { DuelSnapshot } from './simulation/DuelState';
 import type { GamePlatform } from '../platform/Platform';
 
-type GameAds = Pick<GamePlatform, 'showInterstitial' | 'showBanner' | 'hideBanner'>;
+type GameServices = Pick<
+  GamePlatform,
+  'share' | 'showInterstitial' | 'prepareInterstitial' | 'showBanner' | 'hideBanner'
+>;
 
 export type DuelStatusKind = 'ready' | 'busy' | 'paused' | 'result' | 'error';
 
@@ -59,8 +63,10 @@ const ZONE_LABELS = {
   legs: 'Ноги',
 } as const;
 
-const NO_ADS: GameAds = {
+const NO_SERVICES: GameServices = {
+  share: () => Promise.resolve(false),
   showInterstitial: () => Promise.resolve(false),
+  prepareInterstitial: () => Promise.resolve(false),
   showBanner: () => Promise.resolve(false),
   hideBanner: () => Promise.resolve(false),
 };
@@ -73,6 +79,7 @@ export class DuelGame {
   private readonly input: ThrowInputController;
   private readonly trajectory: TrajectoryView;
   private readonly aimHud: AimHud;
+  private readonly tutorial: ThrowTutorial;
   private readonly hud: DuelHud;
   private readonly overlay: DuelOverlay;
   private readonly missionScreen: MissionScreen;
@@ -85,7 +92,7 @@ export class DuelGame {
   private readonly opponentZones: HitZone[];
   private readonly onStatus: (message: string, kind: DuelStatusKind) => void;
   private readonly onAudioChange: (enabled: boolean) => void;
-  private readonly ads: GameAds;
+  private readonly services: GameServices;
 
   private state: DuelState | null = null;
   private ai: AiController | null = null;
@@ -94,6 +101,8 @@ export class DuelGame {
   private activeProjectiles: ActiveProjectile[] = [];
   private playerModifiers: PlayerModifiers = getPlayerModifiers({});
   private playerCooldownRemaining = 0;
+  private hasPlayerThrown = false;
+  private gestureActive = false;
   private accumulatorSeconds = 0;
   private nextProjectileId = 1;
   private attempt = 0;
@@ -102,6 +111,9 @@ export class DuelGame {
   private userPaused = false;
   private resultShown = false;
   private resultAdPending = false;
+  private shareRequest: object | null = null;
+  private pauseAdPending = false;
+  private interstitialPreloadInFlight = false;
   private disposed = false;
   private lastStatus = '';
   private lastStatusKind: DuelStatusKind = 'ready';
@@ -111,15 +123,16 @@ export class DuelGame {
     onStatus: (message: string, kind: DuelStatusKind) => void,
     progression: Progression,
     onAudioChange: (enabled: boolean) => void = () => undefined,
-    ads: GameAds = NO_ADS,
+    services: GameServices = NO_SERVICES,
   ) {
     this.onStatus = onStatus;
     this.onAudioChange = onAudioChange;
-    this.ads = ads;
+    this.services = services;
     this.progression = progression;
     const winter = new WinterScene(container);
     let input: ThrowInputController | undefined;
     let aimHud: AimHud | undefined;
+    let tutorial: ThrowTutorial | undefined;
     let hud: DuelHud | undefined;
     let overlay: DuelOverlay | undefined;
     let missionScreen: MissionScreen | undefined;
@@ -150,12 +163,14 @@ export class DuelGame {
       audio = new AudioManager(progression.getSnapshot().settings);
 
       aimHud = new AimHud(container);
+      tutorial = new ThrowTutorial(container);
       hud = new DuelHud(container, this.handlePause);
       overlay = new DuelOverlay(container, {
         onResume: this.handleResume,
         onRestart: this.handleRestart,
         onMissions: this.handleMissions,
         onUpgrades: this.handleUpgrades,
+        onShare: this.handleShare,
       });
       missionScreen = new MissionScreen(container, {
         onStart: this.handleStart,
@@ -177,6 +192,7 @@ export class DuelGame {
       this.input = input;
       this.trajectory = trajectory;
       this.aimHud = aimHud;
+      this.tutorial = tutorial;
       this.hud = hud;
       this.overlay = overlay;
       this.missionScreen = missionScreen;
@@ -195,6 +211,7 @@ export class DuelGame {
     } catch (error) {
       input?.dispose();
       aimHud?.dispose();
+      tutorial?.dispose();
       hud?.dispose();
       overlay?.dispose();
       missionScreen?.dispose();
@@ -211,6 +228,7 @@ export class DuelGame {
       return;
     }
 
+    this.requestInterstitialPreload();
     this.winter.start();
     this.showMission();
   }
@@ -261,6 +279,7 @@ export class DuelGame {
     }
 
     this.disposed = true;
+    this.shareRequest = null;
     if (typeof this.reducedMotionQuery.removeEventListener === 'function') {
       this.reducedMotionQuery.removeEventListener('change', this.handleReducedMotionChange);
     } else {
@@ -268,12 +287,13 @@ export class DuelGame {
     }
     this.input.dispose();
     this.aimHud.dispose();
+    this.tutorial.dispose();
     this.hud.dispose();
     this.overlay.dispose();
     this.missionScreen.dispose();
     this.upgradeScreen.dispose();
     this.audio.setBackgroundActive(false);
-    void this.ads.hideBanner();
+    void this.services.hideBanner();
     void this.audio.dispose();
     this.hitEffect.reset();
     this.winter.setFrameUpdate(null);
@@ -297,7 +317,7 @@ export class DuelGame {
     }
 
     this.audio.setBackgroundActive(false);
-    void this.ads.hideBanner();
+    void this.services.hideBanner();
     this.winter.setEnvironment(mission.environment);
     this.currentMission = mission;
     this.currentDuelId = this.createDuelId(mission.id);
@@ -312,7 +332,9 @@ export class DuelGame {
     this.mode = 'duel';
     this.audio.setBackgroundActive(true);
     this.resultShown = false;
+    this.shareRequest = null;
     this.userPaused = false;
+    this.gestureActive = false;
     this.playerCooldownRemaining = 0;
     this.accumulatorSeconds = 0;
     this.clearProjectiles();
@@ -321,6 +343,7 @@ export class DuelGame {
     this.hitEffect.reset();
     this.missionScreen.hide();
     this.upgradeScreen.hide();
+    this.overlay.setSharePending(false);
     this.overlay.setResultActionsEnabled(true);
     this.overlay.hide();
     this.hud.setVisible(true);
@@ -332,7 +355,14 @@ export class DuelGame {
   }
 
   private readonly handleRestart = (): void => {
-    if (!this.resultAdPending && (this.resultShown || this.userPaused)) {
+    if (this.resultAdPending) {
+      return;
+    }
+    if (this.shouldShowResultAd()) {
+      this.startResultAdTransition('restart');
+      return;
+    }
+    if (this.resultShown || this.userPaused) {
       this.startMission(this.currentMission.id);
     }
   };
@@ -340,6 +370,10 @@ export class DuelGame {
   private readonly handleMissions = (): void => {
     if (this.shouldShowResultAd()) {
       this.startResultAdTransition('missions');
+      return;
+    }
+    if (this.shouldShowPauseAd()) {
+      this.startPauseAdTransition('missions');
       return;
     }
     this.showMission();
@@ -353,6 +387,40 @@ export class DuelGame {
     this.showUpgrades();
   };
 
+  private readonly handleShare = (): void => {
+    if (
+      this.disposed ||
+      this.resultAdPending ||
+      this.shareRequest !== null ||
+      !this.shouldShowResultAd()
+    ) {
+      return;
+    }
+
+    const request = {};
+    this.shareRequest = request;
+    this.overlay.setSharePending(true);
+    let shared: Promise<boolean>;
+    try {
+      shared = Promise.resolve(this.services.share());
+    } catch {
+      shared = Promise.resolve(false);
+    }
+    void shared.catch(() => false).then((succeeded) => {
+      if (this.shareRequest !== request) {
+        return;
+      }
+      this.shareRequest = null;
+      if (this.disposed || !this.shouldShowResultAd()) {
+        return;
+      }
+      this.overlay.setSharePending(false);
+      if (!succeeded) {
+        this.emitStatus('Не удалось поделиться', 'error');
+      }
+    });
+  };
+
   private shouldShowResultAd(): boolean {
     if (this.disposed || this.mode !== 'duel' || !this.resultShown) {
       return false;
@@ -361,24 +429,90 @@ export class DuelGame {
     return snapshot?.outcome === 'win';
   }
 
-  private startResultAdTransition(target: 'missions' | 'upgrades'): void {
+  private shouldShowPauseAd(): boolean {
+    return !this.disposed && this.mode === 'duel' && this.userPaused && !this.resultShown;
+  }
+
+  private startResultAdTransition(target: 'restart' | 'missions' | 'upgrades'): void {
     if (this.resultAdPending) {
       return;
     }
 
     this.resultAdPending = true;
     this.overlay.setResultActionsEnabled(false);
-    void this.ads.showInterstitial().catch(() => false).then(() => {
+    this.runInterstitialTransition(() => {
       this.resultAdPending = false;
       if (this.disposed || this.mode !== 'duel' || !this.resultShown) {
         return;
       }
+      if (target === 'restart') {
+        this.startMission(this.currentMission.id);
+        return;
+      }
       if (target === 'missions') {
         this.showMission();
-      } else {
-        this.showUpgrades();
+        return;
       }
+      this.showUpgrades();
     });
+  }
+
+  private startPauseAdTransition(target: 'resume' | 'missions'): void {
+    if (this.pauseAdPending) {
+      return;
+    }
+
+    this.pauseAdPending = true;
+    this.overlay.setPauseActionsEnabled(false);
+    this.runInterstitialTransition(() => {
+      this.pauseAdPending = false;
+      this.overlay.setPauseActionsEnabled(true);
+      if (target === 'resume') {
+        if (!this.disposed && this.userPaused) {
+          this.resumeDuel();
+        }
+        return;
+      }
+      if (!this.shouldShowPauseAd()) {
+        return;
+      }
+      this.showMission();
+    });
+  }
+
+  private runInterstitialTransition(after: () => void): void {
+    let shown: Promise<boolean>;
+    try {
+      shown = Promise.resolve(this.services.showInterstitial());
+    } catch {
+      shown = Promise.resolve(false);
+    }
+    void shown.catch(() => false).then(() => {
+      this.requestInterstitialPreload();
+      after();
+    });
+  }
+
+  private requestInterstitialPreload(): void {
+    if (this.disposed || this.interstitialPreloadInFlight) {
+      return;
+    }
+
+    this.interstitialPreloadInFlight = true;
+    let prepared: Promise<boolean>;
+    try {
+      prepared = Promise.resolve(this.services.prepareInterstitial());
+    } catch {
+      prepared = Promise.resolve(false);
+    }
+    void prepared.then(
+      () => {
+        this.interstitialPreloadInFlight = false;
+      },
+      () => {
+        this.interstitialPreloadInFlight = false;
+      },
+    );
   }
 
   private showUpgrades(): void {
@@ -402,7 +536,7 @@ export class DuelGame {
       this.progression.getUpgradeViews(),
       this.progression.getSnapshot().rewardPoints,
     );
-    void this.ads.showBanner();
+    void this.services.showBanner();
     const issue = this.getPersistenceIssue();
     this.emitStatus(
       issue === 'load'
@@ -470,10 +604,14 @@ export class DuelGame {
   };
 
   private readonly handleResume = (): void => {
-    if (this.disposed || !this.userPaused) {
+    if (this.disposed || !this.userPaused || this.pauseAdPending) {
       return;
     }
 
+    this.startPauseAdTransition('resume');
+  };
+
+  private resumeDuel(): void {
     this.userPaused = false;
     this.overlay.hide();
     const canThrow = this.canAcceptThrow();
@@ -487,11 +625,13 @@ export class DuelGame {
           : 'Приготовьтесь…';
     this.emitStatus(message, canThrow ? 'ready' : 'busy');
     this.updatePausedState();
-  };
+  }
 
   private readonly handleGesture = (state: GestureState | null): void => {
     this.aimHud.hide();
     this.trajectory.setVisible(false);
+    this.gestureActive = state !== null;
+    this.updateTutorialVisibility();
 
     if (this.disposed || this.isPaused()) {
       return;
@@ -529,6 +669,9 @@ export class DuelGame {
       return;
     }
 
+    this.hasPlayerThrown = true;
+    this.gestureActive = false;
+    this.updateTutorialVisibility();
     this.playerCooldownRemaining =
       BALANCE.throwCooldownSeconds * this.playerModifiers.cooldownMultiplier;
     this.player.playThrow();
@@ -595,6 +738,7 @@ export class DuelGame {
 
     const snapshot = this.state.getSnapshot();
     this.hud.update(snapshot);
+    this.updateTutorialVisibility();
 
     if (snapshot.phase === 'result') {
       this.showResult(snapshot);
@@ -751,7 +895,7 @@ export class DuelGame {
       this.progression.getMissionViews(),
       this.progression.getSnapshot().rewardPoints,
     );
-    void this.ads.showBanner();
+    void this.services.showBanner();
     const issue = this.getPersistenceIssue();
     this.emitStatus(
       issue === 'load'
@@ -771,9 +915,11 @@ export class DuelGame {
     }
 
     this.resultShown = true;
+    this.audio.setBackgroundActive(false);
     this.input.setEnabled(false);
     this.trajectory.setVisible(false);
     this.aimHud.hide();
+    this.updateTutorialVisibility();
     this.clearProjectiles();
     this.overlay.showResult(snapshot);
     this.emitStatus('Дуэль завершена', 'result');
@@ -824,6 +970,15 @@ export class DuelGame {
     this.input.setEnabled(!paused && this.canAcceptThrow());
     this.audio.setPaused(paused);
     this.winter.setPaused(paused);
+    this.updateTutorialVisibility();
+  }
+
+  private updateTutorialVisibility(): void {
+    if (!this.hasPlayerThrown && !this.gestureActive && this.canAcceptThrow()) {
+      this.tutorial.show();
+    } else {
+      this.tutorial.hide();
+    }
   }
 
   private isPaused(): boolean {

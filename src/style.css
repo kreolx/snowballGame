@@ -336,3 +336,165 @@ body {
   transform: scaleX(0);
   transform-origin: left center;
 }
+
+
+.throw-tutorial {
+  position: absolute;
+  bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  z-index: 2;
+  display: none;
+  width: min(320px, calc(100% - 32px));
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.throw-tutorial[data-visible="true"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.throw-tutorial__gesture {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.throw-tutorial__swipe-shadow {
+  fill: none;
+  stroke: rgba(244, 243, 233, 0.9);
+  stroke-width: 13;
+  stroke-linecap: round;
+}
+
+.throw-tutorial__swipe {
+  fill: none;
+  stroke: var(--color-terracotta);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 2px 2px rgba(73, 58, 48, 0.3));
+  animation: throw-tutorial-swipe 2.4s ease-in-out infinite;
+}
+
+.throw-tutorial__origin {
+  fill: var(--color-snow);
+  stroke: var(--color-terracotta);
+  stroke-width: 3;
+}
+
+.throw-tutorial__finger {
+  transform: translate(64px, 104px);
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: throw-tutorial-finger 2.4s ease-in-out infinite;
+}
+
+.throw-tutorial__finger-ring {
+  fill: rgba(244, 243, 233, 0.96);
+  stroke: var(--color-brown);
+  stroke-width: 3;
+}
+
+.throw-tutorial__finger-center {
+  fill: var(--color-terracotta);
+}
+
+.throw-tutorial__label {
+  margin-top: -8px;
+  padding: 8px 14px;
+  border: 2px solid rgba(73, 58, 48, 0.55);
+  border-radius: 999px;
+  background: rgba(244, 243, 233, 0.94);
+  box-shadow: 0 4px 14px rgba(73, 58, 48, 0.18);
+  color: var(--color-brown);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+@keyframes throw-tutorial-swipe {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 100;
+  }
+
+  12% {
+    opacity: 1;
+    stroke-dashoffset: 100;
+  }
+
+  48% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  72% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes throw-tutorial-finger {
+  0% {
+    opacity: 0;
+    transform: translate(64px, 104px);
+  }
+
+  12% {
+    opacity: 1;
+    transform: translate(64px, 104px);
+  }
+
+  48% {
+    opacity: 1;
+    transform: translate(256px, 44px);
+  }
+
+  72% {
+    opacity: 1;
+    transform: translate(256px, 44px);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(256px, 44px);
+  }
+}
+
+@media (max-height: 620px) {
+  .throw-tutorial {
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    width: min(280px, calc(100% - 32px));
+  }
+
+  .throw-tutorial__label {
+    font-size: 0.875rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .throw-tutorial__swipe,
+  .throw-tutorial__finger {
+    animation: none;
+  }
+
+  .throw-tutorial__swipe {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  .throw-tutorial__finger {
+    opacity: 1;
+    transform: translate(256px, 44px);
+  }
+}

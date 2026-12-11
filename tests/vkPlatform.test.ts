@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   VK_AD_TIMEOUT_MS,
   VK_INIT_TIMEOUT_MS,
+  VK_INTERSTITIAL_SHOW_TIMEOUT_MS,
+  VK_SHARE_TIMEOUT_MS,
   VK_SAFE_AREA_INSET_VARS,
   VkPlatform,
 } from '../src/platform/VkPlatform';
@@ -706,6 +708,77 @@ describe('VkPlatform Bridge errors', () => {
   });
 });
 
+describe('VkPlatform sharing', () => {
+  it('sends VKWebAppShare without an explicit link and resolves true on the VK result', async () => {
+    const bridge = createMockBridge({
+      onSend: () => [{ type: 'message', users: [] }],
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.share()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppShare', {});
+    platform.dispose();
+  });
+
+  it('returns false and warns when sharing rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('VKWebAppShareFailed');
+    const bridge = createMockBridge({
+      onSend: () => Promise.reject(failure),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.share()).resolves.toBe(false);
+
+    expect(warn).toHaveBeenCalledWith('VKWebAppShare failed', failure);
+    platform.dispose();
+  });
+
+  it('resolves false without a bridge call after dispose', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+    platform.dispose();
+
+    await expect(platform.share()).resolves.toBe(false);
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+
+  it('times out a silent share request and allows a later attempt', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let shareCalls = 0;
+    const bridge = createMockBridge({
+      onSend: () => {
+        shareCalls += 1;
+        return shareCalls === 1
+          ? new Promise(() => undefined)
+          : Promise.resolve([{ type: 'link' }]);
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const firstShare = platform.share();
+    let settled = false;
+    void firstShare.then(() => {
+      settled = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(VK_SHARE_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(firstShare).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith(`VKWebAppShare timed out after ${VK_SHARE_TIMEOUT_MS} ms`);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await expect(platform.share()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+});
+
 describe('VkPlatform interstitial ads', () => {
   it('sends VKWebAppShowNativeAds with interstitial format and reports success', async () => {
     const bridge = createMockBridge();
@@ -771,6 +844,133 @@ describe('VkPlatform interstitial ads', () => {
 
     await expect(platform.showInterstitial()).resolves.toBe(false);
     expect(bridge.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('VkPlatform interstitial preload', () => {
+  it('sends VKWebAppCheckNativeAds with interstitial format and reports success', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(true);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppCheckNativeAds', { ad_format: 'interstitial' });
+    platform.dispose();
+  });
+
+  it('returns false without warning when the preload reports no ad fill', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const bridge = createMockBridge({
+      onSend: () => ({ result: false }),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(false);
+
+    expect(bridge.send).toHaveBeenCalledWith('VKWebAppCheckNativeAds', { ad_format: 'interstitial' });
+    expect(warn).not.toHaveBeenCalled();
+    platform.dispose();
+  });
+
+  it('returns false and warns when the preload promise rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('VKWebAppCheckNativeAdsFailed');
+    const bridge = createMockBridge({
+      onSend: () => Promise.reject(failure),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(false);
+
+    expect(warn).toHaveBeenCalledWith('VKWebAppCheckNativeAds failed', failure);
+    platform.dispose();
+  });
+
+  it('catches synchronous bridge.send throws and keeps later calls working', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const failure = new Error('bridge unavailable');
+    const bridge = createMockBridge();
+    bridge.send.mockImplementationOnce(() => {
+      throw failure;
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith('VKWebAppCheckNativeAds failed', failure);
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('resolves false without new bridge sends after dispose', async () => {
+    const bridge = createMockBridge();
+    const platform = new VkPlatform(bridge.client);
+
+    platform.dispose();
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(false);
+    expect(bridge.send).not.toHaveBeenCalled();
+  });
+
+  it('times out a silent preload client and recovers for the next call', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let preloadCalls = 0;
+    const bridge = createMockBridge({
+      onSend: (method) => {
+        if (method !== 'VKWebAppCheckNativeAds') {
+          return { result: true };
+        }
+        preloadCalls += 1;
+        return preloadCalls === 1 ? new Promise(() => undefined) : Promise.resolve({ result: true });
+      },
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const preload = platform.prepareInterstitial();
+    let settled = false;
+    void preload.then(() => {
+      settled = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+    await expect(preload).resolves.toBe(false);
+    expect(warn).toHaveBeenCalledWith(`VKWebAppCheckNativeAds timed out after ${VK_AD_TIMEOUT_MS} ms`);
+    expect(vi.getTimerCount()).toBe(0);
+
+    await expect(platform.prepareInterstitial()).resolves.toBe(true);
+    expect(bridge.send).toHaveBeenCalledTimes(2);
+    platform.dispose();
+  });
+
+  it('ignores a late preload resolve after the timeout', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let resolveAd: ((value: unknown) => void) | undefined;
+    const bridge = createMockBridge({
+      onSend: () =>
+        new Promise((resolve) => {
+          resolveAd = resolve;
+        }),
+    });
+    const platform = new VkPlatform(bridge.client);
+
+    const preload = platform.prepareInterstitial();
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS);
+    await expect(preload).resolves.toBe(false);
+
+    resolveAd?.({ result: true });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(bridge.send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    platform.dispose();
   });
 });
 
@@ -1017,19 +1217,22 @@ describe('VkPlatform ad timeouts', () => {
     });
     const platform = new VkPlatform(bridge.client);
 
+    expect(VK_INTERSTITIAL_SHOW_TIMEOUT_MS).toBe(30_000);
     const interstitial = platform.showInterstitial();
     let settled = false;
     void interstitial.then(() => {
       settled = true;
     });
 
-    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS - 1);
+    await vi.advanceTimersByTimeAsync(VK_INTERSTITIAL_SHOW_TIMEOUT_MS - 1);
     expect(settled).toBe(false);
 
     await vi.advanceTimersByTimeAsync(1);
     expect(settled).toBe(true);
     await expect(interstitial).resolves.toBe(false);
-    expect(warn).toHaveBeenCalledWith(`VKWebAppShowNativeAds timed out after ${VK_AD_TIMEOUT_MS} ms`);
+    expect(warn).toHaveBeenCalledWith(
+      `VKWebAppShowNativeAds timed out after ${VK_INTERSTITIAL_SHOW_TIMEOUT_MS} ms`,
+    );
     expect(vi.getTimerCount()).toBe(0);
 
     await expect(platform.showInterstitial()).resolves.toBe(true);
@@ -1050,7 +1253,7 @@ describe('VkPlatform ad timeouts', () => {
     const platform = new VkPlatform(bridge.client);
 
     const interstitial = platform.showInterstitial();
-    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(VK_INTERSTITIAL_SHOW_TIMEOUT_MS);
     await expect(interstitial).resolves.toBe(false);
 
     resolveAd?.({ result: true });
@@ -1074,7 +1277,7 @@ describe('VkPlatform ad timeouts', () => {
     const platform = new VkPlatform(bridge.client);
 
     const interstitial = platform.showInterstitial();
-    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(VK_INTERSTITIAL_SHOW_TIMEOUT_MS);
     await expect(interstitial).resolves.toBe(false);
 
     rejectAd?.(new Error('late interstitial rejection'));
@@ -1127,7 +1330,8 @@ describe('VkPlatform ad timeouts', () => {
     await expect(platform.hideBanner()).resolves.toBe(true);
 
     expect(vi.getTimerCount()).toBe(0);
-    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS * 3);
+    // 20 с > таймаутам баннера/preload (10 с), но < таймаута показа interstitial (30 с)
+    await vi.advanceTimersByTimeAsync(VK_AD_TIMEOUT_MS * 2);
     const timeoutWarnings = warn.mock.calls.filter(([message]) => String(message).includes('timed out'));
     expect(timeoutWarnings).toEqual([]);
     platform.dispose();

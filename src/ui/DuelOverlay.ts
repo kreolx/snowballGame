@@ -7,6 +7,7 @@ export interface DuelOverlayActions {
   onRestart: () => void;
   onMissions: () => void;
   onUpgrades: () => void;
+  onShare: () => void;
 }
 
 type OverlayMode = 'pause' | 'result';
@@ -61,6 +62,40 @@ function createStar(): HTMLSpanElement {
   return star;
 }
 
+interface ConfettiStyle {
+  body: string;
+  end: string;
+  stripe: string;
+}
+
+const CONFETTI_TERRACOTTA: ConfettiStyle = { body: '#a9442d', end: '#7c2f1b', stripe: '#f4f3e9' };
+const CONFETTI_MUSTARD: ConfettiStyle = { body: '#c58a38', end: '#96611f', stripe: '#f4f3e9' };
+const CONFETTI_SUNNY: ConfettiStyle = { body: '#ffd23f', end: '#a9442d', stripe: '#a9442d' };
+const CONFETTI_PEPPERMINT: ConfettiStyle = { body: '#f4f3e9', end: '#a9442d', stripe: '#a9442d' };
+
+function createConfettiSvg(style: ConfettiStyle, rotate: number): string {
+  return [
+    `<svg viewBox="0 0 44 26" focusable="false" aria-hidden="true" style="--confetti-rot: ${rotate}deg">`,
+    `<path d="M2 13 L12 7 L12 19 Z" fill="${style.end}"/>`,
+    `<ellipse cx="22" cy="13" rx="10" ry="7.5" fill="${style.body}" stroke="#493a30" stroke-width="1.4"/>`,
+    `<path d="M17.2 6.7 Q20.8 13 17.2 19.3" fill="none" stroke="${style.stripe}" stroke-width="2.2" stroke-linecap="round"/>`,
+    `<path d="M23 5.9 Q27.4 13 23 20.1" fill="none" stroke="${style.stripe}" stroke-width="2.2" stroke-linecap="round"/>`,
+    `<path d="M32 7 L42 13 L32 19 Z" fill="${style.end}"/>`,
+    '</svg>',
+  ].join('');
+}
+
+function createConfettiCluster(
+  side: 'left' | 'right',
+  pieces: Array<[ConfettiStyle, number]>,
+): HTMLDivElement {
+  const cluster = document.createElement('div');
+  cluster.className = `duel-overlay__confetti duel-overlay__confetti--${side}`;
+  cluster.setAttribute('aria-hidden', 'true');
+  cluster.innerHTML = pieces.map(([style, rotate]) => createConfettiSvg(style, rotate)).join('');
+  return cluster;
+}
+
 function resolveOutcome(snapshot: DuelSnapshot): DuelOutcome {
   if (snapshot.outcome !== null) {
     return snapshot.outcome;
@@ -93,6 +128,7 @@ export class DuelOverlay {
   private readonly resumeButton: HTMLButtonElement;
   private readonly restartButton: HTMLButtonElement;
   private readonly resultUpgradesButton: HTMLButtonElement;
+  private readonly shareButton: HTMLButtonElement;
   private readonly pauseMissionsButton: HTMLButtonElement;
   private readonly resultMissionsButton: HTMLButtonElement;
   private readonly actions: DuelOverlayActions;
@@ -105,6 +141,8 @@ export class DuelOverlay {
   private previousFocus: HTMLElement | null = null;
   private lastResultKey = '';
   private lastRewardKey = '';
+  private resultActionsEnabled = true;
+  private sharePending = false;
 
   constructor(container: HTMLElement, actions: DuelOverlayActions) {
     this.actions = actions;
@@ -184,12 +222,29 @@ export class DuelOverlay {
       this.resultMissionsButton,
       this.resultUpgradesButton,
     );
+    this.shareButton = createButton(
+      'duel-button--primary duel-overlay__share',
+      'Поделиться',
+      'Поделиться победой',
+    );
+    this.shareButton.hidden = true;
     this.resultView.append(
+      createConfettiCluster('left', [
+        [CONFETTI_TERRACOTTA, -16],
+        [CONFETTI_SUNNY, 10],
+        [CONFETTI_MUSTARD, -7],
+      ]),
+      createConfettiCluster('right', [
+        [CONFETTI_MUSTARD, 14],
+        [CONFETTI_PEPPERMINT, -12],
+        [CONFETTI_TERRACOTTA, 18],
+      ]),
       this.resultTitle,
       this.rewardStarsRow,
       this.rewardStatus,
       this.rewardAnnouncement,
       resultActions,
+      this.shareButton,
     );
 
     this.panel.append(this.pauseView, this.resultView);
@@ -200,6 +255,7 @@ export class DuelOverlay {
     this.resumeButton.addEventListener('click', this.handleResumeClick);
     this.restartButton.addEventListener('click', this.handleRestartClick);
     this.resultUpgradesButton.addEventListener('click', this.handleUpgradesClick);
+    this.shareButton.addEventListener('click', this.handleShareClick);
     this.pauseMissionsButton.addEventListener('click', this.handleMissionsClick);
     this.resultMissionsButton.addEventListener('click', this.handleMissionsClick);
 
@@ -216,6 +272,10 @@ export class DuelOverlay {
     if (this.disposed) {
       return;
     }
+
+    this.panel.removeAttribute('data-celebrate');
+    this.panel.removeAttribute('data-result-enter');
+    this.setPauseActionsEnabled(true);
 
     const shouldMoveFocus = !this.isVisible || this.mode !== 'pause';
     this.mode = 'pause';
@@ -245,11 +305,18 @@ export class DuelOverlay {
     this.renderReward(reward);
 
     const shouldMoveFocus = !this.isVisible || this.mode !== 'result';
+    if (shouldMoveFocus) {
+      this.panel.dataset.resultEnter = 'true';
+      if (outcome === 'win') {
+        this.panel.dataset.celebrate = 'true';
+      }
+    }
     this.mode = 'result';
     this.element.dataset.mode = 'result';
     this.panel.setAttribute('aria-labelledby', this.resultTitleId);
     this.pauseView.hidden = true;
     this.resultView.hidden = false;
+    this.shareButton.hidden = outcome !== 'win';
     this.open();
 
     if (shouldMoveFocus) {
@@ -257,16 +324,55 @@ export class DuelOverlay {
     }
   }
 
+  setSharePending(pending: boolean): void {
+    if (this.disposed) {
+      return;
+    }
+
+    const shouldMoveFocus = pending && document.activeElement === this.shareButton;
+    this.sharePending = pending;
+    this.shareButton.disabled = pending || !this.resultActionsEnabled;
+    this.shareButton.setAttribute('aria-busy', String(pending));
+    this.shareButton.textContent = pending ? 'Отправка…' : 'Поделиться';
+
+    if (shouldMoveFocus) {
+      this.restartButton.focus({ preventScroll: true });
+    }
+  }
+
   setResultActionsEnabled(enabled: boolean): void {
     if (this.disposed) {
       return;
     }
+
+    const shouldMoveFocus =
+      !enabled && this.mode === 'result' && this.resultView.contains(document.activeElement);
+
+    this.resultActionsEnabled = enabled;
     this.resultView.setAttribute('aria-busy', String(!enabled));
     this.restartButton.disabled = !enabled;
     this.resultMissionsButton.disabled = !enabled;
     this.resultUpgradesButton.disabled = !enabled;
+    this.shareButton.disabled = !enabled || this.sharePending;
 
-    if (!enabled && this.mode === 'result' && this.resultView.contains(document.activeElement)) {
+    if (shouldMoveFocus) {
+      this.panel.focus({ preventScroll: true });
+    }
+  }
+
+  setPauseActionsEnabled(enabled: boolean): void {
+    if (this.disposed) {
+      return;
+    }
+
+    const shouldMoveFocus =
+      !enabled && this.mode === 'pause' && this.pauseView.contains(document.activeElement);
+
+    this.pauseView.setAttribute('aria-busy', String(!enabled));
+    this.resumeButton.disabled = !enabled;
+    this.pauseMissionsButton.disabled = !enabled;
+
+    if (shouldMoveFocus) {
       this.panel.focus({ preventScroll: true });
     }
   }
@@ -277,6 +383,8 @@ export class DuelOverlay {
     }
 
     this.isVisible = false;
+    this.panel.removeAttribute('data-celebrate');
+    this.panel.removeAttribute('data-result-enter');
     this.element.hidden = true;
     this.element.dataset.visible = 'false';
     this.element.setAttribute('aria-hidden', 'true');
@@ -299,6 +407,7 @@ export class DuelOverlay {
     this.resumeButton.removeEventListener('click', this.handleResumeClick);
     this.restartButton.removeEventListener('click', this.handleRestartClick);
     this.resultUpgradesButton.removeEventListener('click', this.handleUpgradesClick);
+    this.shareButton.removeEventListener('click', this.handleShareClick);
     this.pauseMissionsButton.removeEventListener('click', this.handleMissionsClick);
     this.resultMissionsButton.removeEventListener('click', this.handleMissionsClick);
     this.element.remove();
@@ -406,6 +515,12 @@ export class DuelOverlay {
   private readonly handleUpgradesClick = (): void => {
     if (!this.disposed && this.isVisible) {
       this.actions.onUpgrades();
+    }
+  };
+
+  private readonly handleShareClick = (): void => {
+    if (!this.disposed && this.isVisible && !this.shareButton.hidden && !this.sharePending) {
+      this.actions.onShare();
     }
   };
 

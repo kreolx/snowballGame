@@ -5,7 +5,8 @@ import { getPlayerModifiers } from '../src/game/config/upgrades';
 import type { DuelState } from '../src/game/simulation/DuelState';
 import type { Progression } from '../src/game/progression/Progression';
 import type { UpgradeId } from '../src/game/config/upgrades';
-import type { HitResult, HitZone, Participant, ThrowCommand } from '../src/game/types';
+import type { HitResult, HitZone, Participant, ThrowCommand, ThrowParameters } from '../src/game/types';
+import type { GestureState } from '../src/game/input/ThrowGesture';
 import { DuelGame } from '../src/game/DuelGame';
 
 const mocks = vi.hoisted(() => {
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => {
     onRestart: () => void;
     onMissions: () => void;
     onUpgrades: () => void;
+    onShare: () => void;
   }
 
   interface MissionActions {
@@ -122,6 +124,17 @@ const mocks = vi.hoisted(() => {
     }
   }
 
+  class MockThrowTutorial {
+    static instances: MockThrowTutorial[] = [];
+    readonly show = vi.fn();
+    readonly hide = vi.fn();
+    readonly dispose = vi.fn();
+
+    constructor() {
+      MockThrowTutorial.instances.push(this);
+    }
+  }
+
   class MockDuelHud {
     static instances: MockDuelHud[] = [];
     readonly onPause: () => void;
@@ -141,6 +154,8 @@ const mocks = vi.hoisted(() => {
     readonly showPause = vi.fn();
     readonly showResult = vi.fn();
     readonly setResultActionsEnabled = vi.fn();
+    readonly setSharePending = vi.fn();
+    readonly setPauseActionsEnabled = vi.fn();
     readonly hide = vi.fn();
     readonly dispose = vi.fn();
 
@@ -181,8 +196,19 @@ const mocks = vi.hoisted(() => {
     static instances: MockThrowInputController[] = [];
     readonly setEnabled = vi.fn();
     readonly dispose = vi.fn();
+    readonly events: {
+      onGesture: (state: GestureState | null) => void;
+      onThrow: (parameters: ThrowParameters) => void;
+    };
 
-    constructor() {
+    constructor(
+      _container: unknown,
+      events: {
+        onGesture: (state: GestureState | null) => void;
+        onThrow: (parameters: ThrowParameters) => void;
+      },
+    ) {
+      this.events = events;
       MockThrowInputController.instances.push(this);
     }
   }
@@ -195,6 +221,7 @@ const mocks = vi.hoisted(() => {
     MockSnowballView,
     MockHitEffectView,
     MockAimHud,
+    MockThrowTutorial,
     MockDuelHud,
     MockDuelOverlay,
     MockMissionScreen,
@@ -214,6 +241,7 @@ vi.mock('../src/game/view/TrajectoryView', () => ({ TrajectoryView: mocks.MockTr
 vi.mock('../src/game/view/SnowballView', () => ({ SnowballView: mocks.MockSnowballView }));
 vi.mock('../src/game/view/HitEffectView', () => ({ HitEffectView: mocks.MockHitEffectView }));
 vi.mock('../src/ui/AimHud', () => ({ AimHud: mocks.MockAimHud }));
+vi.mock('../src/ui/ThrowTutorial', () => ({ ThrowTutorial: mocks.MockThrowTutorial }));
 vi.mock('../src/ui/DuelHud', () => ({ DuelHud: mocks.MockDuelHud }));
 vi.mock('../src/ui/DuelOverlay', () => ({ DuelOverlay: mocks.MockDuelOverlay }));
 vi.mock('../src/ui/MissionScreen', () => ({ MissionScreen: mocks.MockMissionScreen }));
@@ -266,7 +294,9 @@ function createProgressionMock(
 
 function createAdsMock() {
   return {
+    share: vi.fn(() => Promise.resolve(true)),
     showInterstitial: vi.fn(() => Promise.resolve(true)),
+    prepareInterstitial: vi.fn(() => Promise.resolve(true)),
     showBanner: vi.fn(() => Promise.resolve(true)),
     hideBanner: vi.fn(() => Promise.resolve(true)),
   };
@@ -281,6 +311,7 @@ type DuelHudMock = InstanceType<typeof mocks.MockDuelHud>;
 interface Harness {
   game: DuelGame;
   ads: AdsMock;
+  onStatus: ReturnType<typeof vi.fn>;
   progression: Progression;
   overlay: OverlayMock;
   missionScreen: MissionScreenMock;
@@ -292,10 +323,11 @@ function createHarness(
   upgradeLevels: Partial<Record<UpgradeId, number>> = {},
 ): Harness {
   const ads = createAdsMock();
+  const onStatus = vi.fn();
   const progression = createProgressionMock(upgradeLevels);
   const game = new DuelGame(
     {} as HTMLElement,
-    () => undefined,
+    onStatus,
     progression,
     () => undefined,
     ads,
@@ -310,7 +342,7 @@ function createHarness(
     throw new Error('UI mocks were not registered');
   }
 
-  return { game, ads, progression, overlay, missionScreen, upgradeScreen, hud };
+  return { game, ads, onStatus, progression, overlay, missionScreen, upgradeScreen, hud };
 }
 
 async function flushAsync(): Promise<void> {
@@ -396,6 +428,28 @@ function startActiveDuel(harness: Harness): DuelGameInternals {
   return internals;
 }
 
+function advanceCurrentMissionToPlaying(game: DuelGame): void {
+  const internals = getInternals(game);
+  while (internals.state?.getSnapshot().phase === 'countdown') {
+    internals.state.step(1, 0);
+  }
+  const winter = mocks.MockWinterScene.instances[0];
+  if (!winter?.frameUpdate) {
+    throw new Error('Frame update was not registered');
+  }
+  winter.frameUpdate(0.05, 0.05);
+}
+
+function createGestureState(): GestureState {
+  return {
+    start: { x: 20, y: 100 },
+    current: { x: 100, y: 60 },
+    distanceCssPx: 80,
+    canThrow: true,
+    parameters: { direction: 1, power: 0.5, angleRadians: Math.PI / 4 },
+  };
+}
+
 function createHit(kind: HitResult['kind']): HitResult {
   return {
     kind,
@@ -414,6 +468,7 @@ describe('DuelGame integration', () => {
     mocks.MockSnowballView.instances.length = 0;
     mocks.MockHitEffectView.instances.length = 0;
     mocks.MockAimHud.instances.length = 0;
+    mocks.MockThrowTutorial.instances.length = 0;
     mocks.MockDuelHud.instances.length = 0;
     mocks.MockDuelOverlay.instances.length = 0;
     mocks.MockMissionScreen.instances.length = 0;
@@ -427,6 +482,60 @@ describe('DuelGame integration', () => {
       activeGames.pop()!.dispose();
     }
     vi.unstubAllGlobals();
+  });
+
+  it('shows the swipe tutorial on each mission until the first throw and restores it after cancellation', () => {
+    const { game, overlay, missionScreen } = createHarness();
+    const tutorial = mocks.MockThrowTutorial.instances[0]!;
+    const input = mocks.MockThrowInputController.instances[0]!;
+
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    expect(tutorial.show).not.toHaveBeenCalled();
+
+    advanceCurrentMissionToPlaying(game);
+    expect(tutorial.show).toHaveBeenCalled();
+
+    tutorial.hide.mockClear();
+    tutorial.show.mockClear();
+    input.events.onGesture(createGestureState());
+    expect(tutorial.hide).toHaveBeenCalled();
+
+    input.events.onGesture(null);
+    expect(tutorial.show).toHaveBeenCalled();
+
+    tutorial.hide.mockClear();
+    tutorial.show.mockClear();
+    game.setPaused(true);
+    expect(tutorial.hide).toHaveBeenCalled();
+    game.setPaused(false);
+    expect(tutorial.show).toHaveBeenCalled();
+
+    overlay.actions.onMissions();
+    missionScreen.actions.onStart(MISSIONS[1]!.id);
+    tutorial.show.mockClear();
+    advanceCurrentMissionToPlaying(game);
+    expect(tutorial.show).toHaveBeenCalled();
+  });
+
+  it('keeps the swipe tutorial hidden on later missions after the first real player throw', () => {
+    const { game, overlay, missionScreen } = createHarness();
+    const tutorial = mocks.MockThrowTutorial.instances[0]!;
+    const input = mocks.MockThrowInputController.instances[0]!;
+
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    advanceCurrentMissionToPlaying(game);
+
+    tutorial.hide.mockClear();
+    input.events.onThrow(createGestureState().parameters);
+    expect(tutorial.hide).toHaveBeenCalled();
+
+    overlay.actions.onMissions();
+    missionScreen.actions.onStart(MISSIONS[1]!.id);
+    tutorial.show.mockClear();
+    advanceCurrentMissionToPlaying(game);
+    expect(tutorial.show).not.toHaveBeenCalled();
   });
 
   it('shows the banner on the mission screen and hides it when a duel starts', () => {
@@ -538,11 +647,112 @@ describe('DuelGame integration', () => {
     expect(ads.showBanner).toHaveBeenCalledTimes(2);
   });
 
-  it('restart after a result shows no interstitial, hides the banner and restarts the duel', () => {
+  it('win → restart waits for the interstitial and only then restarts the duel', async () => {
     const { game, ads, overlay, missionScreen } = createHarness();
     game.start();
     missionScreen.actions.onStart(MISSION_ID);
     finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onRestart();
+    overlay.actions.onRestart();
+
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
+    expect(overlay.setResultActionsEnabled).toHaveBeenLastCalledWith(false);
+    expect(missionScreen.show).toHaveBeenCalledTimes(1);
+    expect(ads.hideBanner).toHaveBeenCalledTimes(1);
+
+    resolveAd(true);
+    await flushAsync();
+
+    expect(ads.hideBanner).toHaveBeenCalledTimes(2);
+
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    // каждая завершённая дуэль рисует результат дважды: сразу и после начисления награды
+    expect(overlay.showResult).toHaveBeenCalledTimes(4);
+  });
+
+  it('shares a win through the platform without showing an interstitial', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+
+    overlay.actions.onShare();
+    expect(ads.share).toHaveBeenCalledTimes(1);
+    expect(overlay.setSharePending).toHaveBeenLastCalledWith(true);
+
+    await flushAsync();
+
+    expect(overlay.setSharePending).toHaveBeenLastCalledWith(false);
+    expect(ads.showInterstitial).not.toHaveBeenCalled();
+  });
+
+  it.each(['loss', 'draw'] as const)('does not share a %s result', async (outcome) => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, outcome);
+
+    overlay.actions.onShare();
+    await flushAsync();
+
+    expect(ads.share).not.toHaveBeenCalled();
+    expect(overlay.setSharePending).not.toHaveBeenCalledWith(true);
+  });
+
+  it('deduplicates a pending share, reports failure, and allows another attempt', async () => {
+    const { game, ads, onStatus, overlay, missionScreen } = createHarness();
+    let resolveShare!: (succeeded: boolean) => void;
+    ads.share.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        resolveShare = resolve;
+      }),
+    );
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+
+    overlay.actions.onShare();
+    overlay.actions.onShare();
+    expect(ads.share).toHaveBeenCalledTimes(1);
+
+    resolveShare(false);
+    await flushAsync();
+
+    expect(overlay.setSharePending).toHaveBeenLastCalledWith(false);
+    expect(onStatus).toHaveBeenCalledWith('Не удалось поделиться', 'error');
+
+    ads.share.mockResolvedValueOnce(true);
+    overlay.actions.onShare();
+    await flushAsync();
+    expect(ads.share).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers when the platform share call throws synchronously', async () => {
+    const { game, ads, onStatus, overlay, missionScreen } = createHarness();
+    ads.share.mockImplementationOnce(() => {
+      throw new Error('share unavailable');
+    });
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+
+    expect(() => overlay.actions.onShare()).not.toThrow();
+    await flushAsync();
+
+    expect(overlay.setSharePending).toHaveBeenLastCalledWith(false);
+    expect(onStatus).toHaveBeenCalledWith('Не удалось поделиться', 'error');
+  });
+
+  it('restart after a loss shows no interstitial and restarts the duel', () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'loss');
     expect(overlay.showResult).toHaveBeenCalled();
 
     overlay.actions.onRestart();
@@ -550,7 +760,7 @@ describe('DuelGame integration', () => {
     expect(ads.showInterstitial).not.toHaveBeenCalled();
     expect(ads.hideBanner).toHaveBeenCalledTimes(2);
 
-    finishDuelWithOutcome(game, 'win');
+    finishDuelWithOutcome(game, 'loss');
     expect(overlay.showResult).toHaveBeenCalledTimes(2);
   });
 
@@ -583,7 +793,7 @@ describe('DuelGame integration', () => {
     expect(upgradeScreen.show).toHaveBeenCalledTimes(1);
   });
 
-  it('leaving a paused duel for missions shows no interstitial', async () => {
+  it('pause → missions waits for the interstitial and only then shows missions', async () => {
     const { game, ads, overlay, missionScreen, hud } = createHarness();
     game.start();
     missionScreen.actions.onStart(MISSION_ID);
@@ -591,12 +801,327 @@ describe('DuelGame integration', () => {
     hud.onPause();
     expect(overlay.showPause).toHaveBeenCalledTimes(1);
 
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onMissions();
+
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
+    expect(overlay.setPauseActionsEnabled).toHaveBeenLastCalledWith(false);
+    expect(mocks.MockWinterScene.instances[0]?.setPaused).toHaveBeenLastCalledWith(true);
+    expect(missionScreen.show).toHaveBeenCalledTimes(1);
+    expect(ads.showBanner).toHaveBeenCalledTimes(1);
+
+    resolveAd(true);
+    await flushAsync();
+
+    expect(overlay.setPauseActionsEnabled).toHaveBeenLastCalledWith(true);
+    expect(missionScreen.show).toHaveBeenCalledTimes(2);
+    expect(ads.showBanner).toHaveBeenCalledTimes(2);
+  });
+
+  it('pause → resume waits for the interstitial and then resumes the duel', async () => {
+    const { game, ads, overlay, missionScreen, hud } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+
+    hud.onPause();
+    const winter = mocks.MockWinterScene.instances[0]!;
+    const hideCalls = overlay.hide.mock.calls.length;
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onResume();
+
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
+    expect(overlay.setPauseActionsEnabled).toHaveBeenLastCalledWith(false);
+    expect(winter.setPaused).toHaveBeenLastCalledWith(true);
+    expect(overlay.hide).toHaveBeenCalledTimes(hideCalls);
+
+    resolveAd(true);
+    await flushAsync();
+
+    expect(overlay.setPauseActionsEnabled).toHaveBeenLastCalledWith(true);
+    expect(overlay.hide).toHaveBeenCalledTimes(hideCalls + 1);
+    expect(winter.setPaused).toHaveBeenLastCalledWith(false);
+
+    hud.onPause();
+    expect(overlay.showPause).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores repeated resume and escape actions while the pause ad is pending', async () => {
+    const { game, ads, overlay, missionScreen, hud } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+
+    hud.onPause();
+    const winter = mocks.MockWinterScene.instances[0]!;
+    const hideCalls = overlay.hide.mock.calls.length;
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onResume();
+    overlay.actions.onResume();
+    overlay.actions.onMissions();
+
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
+    expect(overlay.hide).toHaveBeenCalledTimes(hideCalls);
+    expect(missionScreen.show).toHaveBeenCalledTimes(1);
+    expect(winter.setPaused).toHaveBeenLastCalledWith(true);
+
+    resolveAd(false);
+    await flushAsync();
+
+    expect(overlay.hide).toHaveBeenCalledTimes(hideCalls + 1);
+    expect(missionScreen.show).toHaveBeenCalledTimes(1);
+    expect(winter.setPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it('resumes the duel even when the pause interstitial rejects', async () => {
+    const { game, ads, overlay, missionScreen, hud } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+
+    hud.onPause();
+    const hideCalls = overlay.hide.mock.calls.length;
+    ads.showInterstitial.mockImplementation(() => Promise.reject(new Error('no ad fill')));
+    overlay.actions.onResume();
+    await flushAsync();
+
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
+    expect(overlay.hide).toHaveBeenCalledTimes(hideCalls + 1);
+    expect(mocks.MockWinterScene.instances[0]?.setPaused).toHaveBeenLastCalledWith(false);
+  });
+
+  it('moves to missions even when the pause interstitial resolves false', async () => {
+    const { game, ads, overlay, missionScreen, hud } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+
+    hud.onPause();
+    ads.showInterstitial.mockResolvedValue(false);
     overlay.actions.onMissions();
     await flushAsync();
 
-    expect(ads.showInterstitial).not.toHaveBeenCalled();
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
     expect(missionScreen.show).toHaveBeenCalledTimes(2);
     expect(ads.showBanner).toHaveBeenCalledTimes(2);
+  });
+
+  it('settling a pending pause ad after dispose performs no transition', async () => {
+    const { game, ads, overlay, missionScreen, hud } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+
+    hud.onPause();
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onMissions();
+    game.dispose();
+
+    resolveAd(true);
+    await flushAsync();
+
+    expect(missionScreen.show).toHaveBeenCalledTimes(1);
+    expect(ads.showBanner).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not show an interstitial for actions outside the user pause screen', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+
+    game.setPaused(true);
+    overlay.actions.onResume();
+    overlay.actions.onMissions();
+    await flushAsync();
+
+    expect(overlay.showPause).not.toHaveBeenCalled();
+    expect(ads.showInterstitial).not.toHaveBeenCalled();
+    expect(missionScreen.show).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['win', 'loss', 'draw'] as const)(
+    'stops the background loop when the duel ends with %s and keeps it off after the save arrives',
+    async (outcome) => {
+      const { game, missionScreen } = createHarness();
+      game.start();
+      missionScreen.actions.onStart(MISSION_ID);
+      const audio = mocks.MockAudioManager.instances[0]!;
+      expect(audio.setBackgroundActive).toHaveBeenLastCalledWith(true);
+
+      finishDuelWithOutcome(game, outcome);
+      expect(audio.setBackgroundActive).toHaveBeenLastCalledWith(false);
+
+      await flushAsync();
+
+      expect(audio.setBackgroundActive).toHaveBeenLastCalledWith(false);
+      expect(
+        audio.setBackgroundActive.mock.calls.filter(([active]) => active === true),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('restart after the result turns the background loop back on', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    const audio = mocks.MockAudioManager.instances[0]!;
+    finishDuelWithOutcome(game, 'win');
+    expect(audio.setBackgroundActive).toHaveBeenLastCalledWith(false);
+
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onRestart();
+    resolveAd(true);
+    await flushAsync();
+
+    expect(audio.setBackgroundActive).toHaveBeenLastCalledWith(true);
+  });
+
+  it('preloads the next interstitial after start and after each shown interstitial', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    game.start();
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(1);
+
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onMissions();
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(1);
+
+    resolveAd(true);
+    await flushAsync();
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not run duplicate preloads while one is already in flight', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    let resolvePrepare!: (ready: boolean) => void;
+    ads.prepareInterstitial.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolvePrepare = resolve;
+      }),
+    );
+
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    ads.showInterstitial.mockResolvedValue(true);
+    overlay.actions.onMissions();
+    await flushAsync();
+
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(1);
+
+    resolvePrepare(true);
+    await flushAsync();
+
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onUpgrades();
+    resolveAd(true);
+    await flushAsync();
+
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a failing interstitial preload as non-blocking', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    ads.prepareInterstitial.mockRejectedValue(new Error('preload failed'));
+
+    game.start();
+    await flushAsync();
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(1);
+
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onMissions();
+    resolveAd(true);
+    await flushAsync();
+
+    expect(missionScreen.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers from a synchronously throwing interstitial call and keeps transitions usable', async () => {
+    const { game, ads, overlay, missionScreen, upgradeScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    ads.showInterstitial.mockImplementationOnce(() => {
+      throw new Error('sync show boom');
+    });
+    expect(() => overlay.actions.onMissions()).not.toThrow();
+    await flushAsync();
+
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(1);
+    expect(missionScreen.show).toHaveBeenCalledTimes(2);
+    expect(ads.showBanner).toHaveBeenCalledTimes(2);
+
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onUpgrades();
+    expect(ads.showInterstitial).toHaveBeenCalledTimes(2);
+    resolveAd(true);
+    await flushAsync();
+
+    expect(upgradeScreen.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers from a synchronously throwing preload call and keeps preloading afterwards', async () => {
+    const { game, ads, overlay, missionScreen } = createHarness();
+    ads.prepareInterstitial.mockImplementation(() => {
+      throw new Error('sync preload boom');
+    });
+
+    expect(() => game.start()).not.toThrow();
+    await flushAsync();
+
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onMissions();
+    resolveAd(true);
+    await flushAsync();
+
+    expect(missionScreen.show).toHaveBeenCalledTimes(2);
+
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    ads.showInterstitial.mockResolvedValue(true);
+    overlay.actions.onUpgrades();
+    await flushAsync();
+
+    // start + после каждого показанного interstitial, без блокировки после throw
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(3);
+  });
+
+  it('settling a pending result ad after dispose opens nothing and settles the preload safely', async () => {
+    const { game, ads, overlay, missionScreen, upgradeScreen } = createHarness();
+    game.start();
+    missionScreen.actions.onStart(MISSION_ID);
+    finishDuelWithOutcome(game, 'win');
+    await flushAsync();
+
+    const resolveAd = deferInterstitial(ads);
+    overlay.actions.onMissions();
+    const hideCalls = overlay.hide.mock.calls.length;
+    const prepareCalls = ads.prepareInterstitial.mock.calls.length;
+
+    game.dispose();
+    resolveAd(true);
+    await flushAsync();
+
+    expect(missionScreen.show).toHaveBeenCalledTimes(1);
+    expect(upgradeScreen.show).not.toHaveBeenCalled();
+    expect(overlay.hide).toHaveBeenCalledTimes(hideCalls);
+    expect(overlay.showResult).toHaveBeenCalledTimes(2);
+    expect(ads.showBanner).toHaveBeenCalledTimes(1);
+    expect(ads.prepareInterstitial).toHaveBeenCalledTimes(prepareCalls);
   });
 
   it('dispose hides the banner', () => {

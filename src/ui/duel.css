@@ -273,6 +273,7 @@
 }
 
 .duel-overlay__panel {
+  position: relative;
   width: min(100%, 340px);
   max-height: 100%;
   overflow-y: auto;
@@ -368,6 +369,146 @@
   display: none;
 }
 
+.duel-overlay__confetti {
+  position: absolute;
+  top: 8px;
+  bottom: 124px;
+  display: none;
+  flex-direction: column;
+  justify-content: space-evenly;
+  width: 26px;
+  pointer-events: none;
+}
+
+.duel-overlay__panel[data-outcome="win"] .duel-overlay__confetti {
+  display: flex;
+}
+
+.duel-overlay__confetti--left {
+  left: 3px;
+  align-items: flex-start;
+}
+
+.duel-overlay__confetti--right {
+  right: 3px;
+  align-items: flex-end;
+}
+
+.duel-overlay__confetti svg {
+  display: block;
+  width: 24px;
+  height: auto;
+  transform: rotate(var(--confetti-rot, 0deg));
+}
+
+.duel-overlay__panel[data-result-enter="true"] {
+  transform-origin: center;
+  animation:
+    duel-overlay-result-fade-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    duel-overlay-result-sway 3.4s ease-in-out 520ms infinite;
+}
+
+.duel-overlay__panel[data-result-enter="true"] .duel-overlay__star {
+  animation: duel-overlay-star-drop 620ms cubic-bezier(0.2, 0.85, 0.3, 1.15) 120ms both;
+}
+
+.duel-overlay__panel[data-result-enter="true"] .duel-overlay__star:nth-child(2) {
+  animation-delay: 240ms;
+}
+
+.duel-overlay__panel[data-result-enter="true"] .duel-overlay__star:nth-child(3) {
+  animation-delay: 360ms;
+}
+
+.duel-overlay__panel[data-celebrate="true"] .duel-overlay__confetti svg {
+  animation:
+    duel-confetti-pop 480ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both,
+    duel-confetti-float 3.4s ease-in-out 480ms infinite;
+}
+
+.duel-overlay__panel[data-celebrate="true"] .duel-overlay__confetti svg:nth-child(2) {
+  animation-delay: 100ms, 580ms;
+}
+
+.duel-overlay__panel[data-celebrate="true"] .duel-overlay__confetti svg:nth-child(3) {
+  animation-delay: 180ms, 660ms;
+}
+
+@keyframes duel-overlay-result-fade-in {
+  from {
+    opacity: 0;
+    scale: 0.86;
+  }
+
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes duel-overlay-result-sway {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+
+  25% {
+    translate: -6px 0;
+    rotate: -1deg;
+  }
+
+  75% {
+    translate: 6px 0;
+    rotate: 1deg;
+  }
+}
+
+@keyframes duel-overlay-star-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-120px) rotate(-16deg) scale(0.75);
+  }
+
+  65% {
+    opacity: 1;
+    transform: translateY(6px) rotate(4deg) scale(1.06);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes duel-confetti-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.2) rotate(var(--confetti-rot, 0deg));
+  }
+
+  60% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.15) rotate(calc(var(--confetti-rot, 0deg) + 8deg));
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(var(--confetti-rot, 0deg));
+  }
+}
+
+@keyframes duel-confetti-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--confetti-rot, 0deg));
+  }
+
+  50% {
+    transform: translateY(-3px) rotate(calc(var(--confetti-rot, 0deg) - 3deg));
+  }
+}
+
 .duel-overlay__icon-actions {
   display: flex;
   align-items: center;
@@ -429,6 +570,15 @@
   .duel-overlay__icon-button:not(:disabled):hover {
     filter: brightness(1.1);
   }
+}
+
+.duel-overlay__share {
+  width: 100%;
+  min-height: 52px;
+}
+
+.duel-overlay__share[hidden] {
+  display: none;
 }
 
 .duel-overlay__actions {
@@ -1087,7 +1237,10 @@
   }
 
   .duel-hud__countdown-card,
-  .mission-node[data-current="true"] .mission-node__start {
+  .mission-node[data-current="true"] .mission-node__start,
+  .duel-overlay__panel[data-result-enter="true"],
+  .duel-overlay__panel[data-result-enter="true"] .duel-overlay__star,
+  .duel-overlay__panel[data-celebrate="true"] .duel-overlay__confetti svg {
     animation: none;
   }
 }
