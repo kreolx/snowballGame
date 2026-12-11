@@ -166,5 +166,7 @@ export function buildNorthernLightsEnvironment(): EnvironmentBuild {
     hemisphereIntensity: 0.85,
     sunColor: 0x9db8e8,
     sunIntensity: 0.55,
+    lightHud: true,
+    showClouds: false,
   };
 }

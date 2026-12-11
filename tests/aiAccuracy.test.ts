@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AI_THROW_ORIGIN, BALANCE, PLAYER_POSITION } from '../src/game/config/balance';
+import { MISSIONS } from '../src/game/config/missions';
 import { AiController } from '../src/game/simulation/AiController';
 import { positionAt } from '../src/game/simulation/Ballistics';
 import { findSweptHit } from '../src/game/simulation/HitZones';
@@ -15,6 +16,7 @@ interface AccuracySummary {
   total: number;
   hits: number;
   hitRate: number;
+  score: number;
   byZone: Record<HitZoneKind, number>;
   clampedLow: number;
   clampedHigh: number;
@@ -69,6 +71,7 @@ function createEmptySummary(): AccuracySummary {
     total: 0,
     hits: 0,
     hitRate: 0,
+    score: 0,
     byZone: { head: 0, body: 0, legs: 0 },
     clampedLow: 0,
     clampedHigh: 0,
@@ -90,6 +93,7 @@ function recordCommand(summary: AccuracySummary, command: ThrowCommand, zones: r
   const hit = simulateProjectile(command, zones);
   if (hit) {
     summary.hits += 1;
+    summary.score += BALANCE.scoreByZone[hit.kind];
     summary.byZone[hit.kind] += 1;
   }
 }
@@ -97,6 +101,31 @@ function recordCommand(summary: AccuracySummary, command: ThrowCommand, zones: r
 function finishSummary(summary: AccuracySummary): AccuracySummary {
   summary.hitRate = summary.hits / summary.total;
   return summary;
+}
+
+function measureMissionAccuracy(missionIndex: number, duelCount = 100) {
+  const mission = MISSIONS[missionIndex]!;
+  const zones = createPlayerZones();
+  const stepsPerDuel = Math.round(mission.durationSeconds / BALANCE.fixedStepSeconds);
+  const overall = createEmptySummary();
+
+  for (let attempt = 1; attempt <= duelCount; attempt += 1) {
+    const ai = new AiController(BALANCE.aiSeed + mission.seedOffset + attempt, mission.ai);
+    const context = { canThrow: true, origin: AI_THROW_ORIGIN, targetZones: zones };
+    for (let step = 0; step < stepsPerDuel; step += 1) {
+      const command = ai.update(BALANCE.fixedStepSeconds, context);
+      if (command) {
+        recordCommand(overall, command, zones);
+      }
+    }
+  }
+
+  finishSummary(overall);
+  return {
+    hitRate: overall.hitRate,
+    meanScore: overall.score / duelCount,
+    total: overall.total,
+  };
 }
 
 describe('AiController accuracy balance', () => {
@@ -125,7 +154,7 @@ describe('AiController accuracy balance', () => {
     expect(summary.clampedLow / summary.total).toBeLessThan(0.001);
   });
 
-  it('keeps hit rate within 45-60% across full 15-second duels with production duel seeds', () => {
+  it('keeps hit rate within 45-60% across full 40-second duels with production duel seeds', () => {
     const zones = createPlayerZones();
     const duelCount = 500;
     const stepsPerDuel = Math.round(BALANCE.duelDurationSeconds / BALANCE.fixedStepSeconds);
@@ -157,8 +186,19 @@ describe('AiController accuracy balance', () => {
     const meanDuelHitRate = duelHitRates.reduce((sum, value) => sum + value, 0) / duelCount;
     expect(meanDuelHitRate).toBeGreaterThanOrEqual(TARGET_HIT_RATE_MIN);
     expect(meanDuelHitRate).toBeLessThanOrEqual(TARGET_HIT_RATE_MAX);
-    expect(duelHitRates.some((rate) => rate === 0 || rate === 1)).toBe(true);
     expect(duelHitRates.some((rate) => rate < TARGET_HIT_RATE_MIN)).toBe(true);
     expect(duelHitRates.some((rate) => rate > TARGET_HIT_RATE_MAX)).toBe(true);
   });
+
+  it.each([0, 11, 12, 20, 31])(
+    'keeps production mission %i challenging but not nearly perfect',
+    (missionIndex) => {
+      const summary = measureMissionAccuracy(missionIndex);
+
+      expect(summary.total).toBeGreaterThan(1000);
+      expect(summary.hitRate).toBeGreaterThanOrEqual(TARGET_HIT_RATE_MIN);
+      expect(summary.hitRate).toBeLessThanOrEqual(0.85);
+      expect(summary.meanScore).toBeLessThanOrEqual(400);
+    },
+  );
 });

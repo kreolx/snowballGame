@@ -9,6 +9,8 @@ export interface EnvironmentBuild {
   hemisphereIntensity?: number;
   sunColor?: number;
   sunIntensity?: number;
+  lightHud?: boolean;
+  showClouds?: boolean;
 }
 
 export type EnvironmentFactory = () => EnvironmentBuild;

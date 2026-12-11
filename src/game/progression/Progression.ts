@@ -129,7 +129,7 @@ export class Progression {
 
     this.data.settings.soundEnabled = enabled;
     this.data.settings.musicEnabled = enabled;
-    this.data.revision += 1;
+    this.data.revision = Math.min(Number.MAX_SAFE_INTEGER, this.data.revision + 1);
 
     return this.persist(this.getSnapshot());
   }
@@ -226,7 +226,7 @@ export class Progression {
     this.data.missionResults[missionId] = {
       bestScore: Math.max(previous.bestScore, playerScore),
       bestReward: reward > previous.bestReward ? reward : previous.bestReward,
-      plays: previous.plays + 1,
+      plays: Math.min(Number.MAX_SAFE_INTEGER, previous.plays + 1),
     };
     this.data.rewardPoints = Math.min(
       Number.MAX_SAFE_INTEGER,
@@ -237,7 +237,7 @@ export class Progression {
       this.data.lifetimeRewardPoints + reward,
     );
     this.data.lastResolvedDuelId = duelId;
-    this.data.revision += 1;
+    this.data.revision = Math.min(Number.MAX_SAFE_INTEGER, this.data.revision + 1);
     const balance = this.data.rewardPoints;
     const snapshot = this.getSnapshot();
 
@@ -297,7 +297,7 @@ export class Progression {
 
     this.data.rewardPoints -= cost;
     this.data.upgradeLevels[definition.id] = level + 1;
-    this.data.revision += 1;
+    this.data.revision = Math.min(Number.MAX_SAFE_INTEGER, this.data.revision + 1);
     const balance = this.data.rewardPoints;
     const nextLevel = level + 1;
     const snapshot = this.getSnapshot();

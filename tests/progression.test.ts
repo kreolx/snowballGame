@@ -5,8 +5,11 @@ import type { UpgradeId } from '../src/game/config/upgrades';
 import { Progression, createLocalProgression } from '../src/game/progression/Progression';
 import {
   LOCAL_SAVE_KEY,
+  SAVE_SCHEMA_VERSION,
   SaveRepository,
   createDefaultSaveData,
+  sanitizeSaveData,
+  serializeSaveData,
 } from '../src/game/progression/SaveRepository';
 import type { SaveBackend } from '../src/game/progression/SaveRepository';
 
@@ -193,6 +196,31 @@ describe('Progression duel completion and mission unlocks', () => {
     );
   });
 
+  it('unlocks all 32 missions sequentially through the final level', async () => {
+    const { progression, memory } = await createTestProgression();
+
+    expect(MISSIONS).toHaveLength(32);
+    for (let index = 0; index < MISSIONS.length; index += 1) {
+      const mission = MISSIONS[index]!;
+      expect(progression.isMissionUnlocked(mission.id)).toBe(true);
+
+      const result = await progression.completeDuel({
+        duelId: `catalog-duel-${index}`,
+        missionId: mission.id,
+        playerScore: 0,
+        aiScore: 30,
+      });
+
+      expect(result).toMatchObject({ applied: true, persisted: true });
+      expect(progression.getMissionViews().map((view) => view.unlocked)).toEqual(
+        MISSIONS.map((_candidate, candidateIndex) => candidateIndex <= index + 1),
+      );
+    }
+
+    expect(memory.writes).toHaveLength(MISSIONS.length);
+    expect(progression.getMissionViews().every((mission) => mission.unlocked)).toBe(true);
+  });
+
   it('allows repeat duels, keeps best score and best reward, and always grows lifetime rewards', async () => {
     const { progression, memory } = await createTestProgression();
 
@@ -230,6 +258,41 @@ describe('Progression duel completion and mission unlocks', () => {
     expect(snapshot.lastResolvedDuelId).toBe('duel-3');
     expect(snapshot.revision).toBe(3);
     expect(memory.writes).toHaveLength(3);
+  });
+
+  it('keeps plays and revision safe and saturated at the maximum safe integer', async () => {
+    const maxSave = {
+      ...createDefaultSaveData(),
+      revision: Number.MAX_SAFE_INTEGER,
+      missionResults: {
+        'winter-yard': {
+          bestScore: Number.MAX_SAFE_INTEGER,
+          bestReward: 3 as const,
+          plays: Number.MAX_SAFE_INTEGER,
+        },
+      },
+      rewardPoints: Number.MAX_SAFE_INTEGER,
+      lifetimeRewardPoints: Number.MAX_SAFE_INTEGER,
+    };
+    const { progression, memory } = await createTestProgression(serializeSaveData(maxSave));
+
+    await expect(progression.completeDuel({
+      duelId: 'max-safe-duel',
+      missionId: 'winter-yard',
+      playerScore: 0,
+      aiScore: 30,
+    })).resolves.toMatchObject({ applied: true, persisted: true });
+
+    const snapshot = progression.getSnapshot();
+    expect(snapshot.revision).toBe(Number.MAX_SAFE_INTEGER);
+    expect(snapshot.missionResults['winter-yard']?.plays).toBe(Number.MAX_SAFE_INTEGER);
+    expect(Number.isSafeInteger(snapshot.revision)).toBe(true);
+    expect(Number.isSafeInteger(snapshot.missionResults['winter-yard']?.plays)).toBe(true);
+    expect(sanitizeSaveData(JSON.parse(memory.getStored()!))).toEqual(snapshot);
+
+    const reloaded = await Progression.create(new SaveRepository(memory.backend));
+    expect(reloaded.getSnapshot()).toEqual(snapshot);
+    expect(reloaded.isMissionUnlocked('snowy-park')).toBe(true);
   });
 
   it('rejects duplicate duelId without rewarding or writing, including concurrent calls and reload', async () => {
@@ -668,7 +731,7 @@ describe('Progression persistence and backend failures', () => {
 
     expect(second.getSnapshot()).toEqual(first.getSnapshot());
     expect(second.getSnapshot()).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: SAVE_SCHEMA_VERSION,
       revision: 5,
       rewardPoints: 0,
       lifetimeRewardPoints: 6,
@@ -849,7 +912,7 @@ describe('Progression unsaved changes and retrySave', () => {
     expect(progression.hasUnsavedChanges()).toBe(false);
     expect(progression.getSnapshot()).toEqual(beforeRetry);
     expect(progression.getSnapshot().revision).toBe(1);
-    expect(memory.writes).toEqual([JSON.stringify(beforeRetry)]);
+    expect(memory.writes).toEqual([serializeSaveData(beforeRetry)]);
 
     const reloaded = await Progression.create(new SaveRepository(memory.backend));
     expect(reloaded.getSnapshot()).toEqual(beforeRetry);
@@ -945,7 +1008,7 @@ describe('Progression unsaved changes and retrySave', () => {
 
     await expect(finalRetry).resolves.toBe(true);
     expect(progression.hasUnsavedChanges()).toBe(false);
-    expect(JSON.parse(stored!)).toEqual(progression.getSnapshot());
+    expect(sanitizeSaveData(JSON.parse(stored!))).toEqual(progression.getSnapshot());
     expect(progression.getSnapshot().revision).toBe(2);
   });
 });
@@ -1021,7 +1084,7 @@ describe('Progression load failure recovery', () => {
 
     expect(progression.hasLoadFailure()).toBe(false);
     expect(progression.hasUnsavedChanges()).toBe(false);
-    expect(progression.getSnapshot()).toEqual(cloudSave);
+    expect(progression.getSnapshot()).toEqual(sanitizeSaveData(cloudSave));
     expect(progression.isMissionUnlocked('snowy-park')).toBe(true);
     expect(progression.isMissionUnlocked('school-yard')).toBe(true);
     expect(memory.writes).toHaveLength(0);
@@ -1116,7 +1179,48 @@ describe('Progression load failure recovery', () => {
 
     expect(progression.getSnapshot()).toEqual(unsaved);
     expect(progression.hasUnsavedChanges()).toBe(false);
-    expect(memory.getStored()).toBe(JSON.stringify(unsaved));
+    expect(memory.getStored()).toBe(serializeSaveData(unsaved));
+  });
+
+  it('preserves and saves a duel completed while a clean retryLoad is in flight', async () => {
+    const staleSave = createDefaultSaveData();
+    let stored = serializeSaveData(staleSave);
+    let readCalls = 0;
+    let resolveRead!: (value: string) => void;
+    const backend: SaveBackend = {
+      async read() {
+        readCalls += 1;
+        if (readCalls === 1) {
+          return stored;
+        }
+        return new Promise<string>((resolve) => {
+          resolveRead = resolve;
+        });
+      },
+      async write(serialized) {
+        stored = serialized;
+      },
+    };
+    const progression = await Progression.create(new SaveRepository(backend));
+
+    const retry = progression.retryLoad();
+    await Promise.resolve();
+    expect(readCalls).toBe(2);
+
+    await expect(progression.completeDuel({
+      duelId: 'during-retry-load',
+      missionId: 'winter-yard',
+      playerScore: 60,
+      aiScore: 0,
+    })).resolves.toMatchObject({ applied: true, persisted: true });
+    resolveRead(serializeSaveData(staleSave));
+    await expect(retry).resolves.toBe(true);
+
+    const snapshot = progression.getSnapshot();
+    expect(snapshot.missionResults['winter-yard']).toEqual({ bestScore: 60, bestReward: 3, plays: 1 });
+    expect(snapshot.lastResolvedDuelId).toBe('during-retry-load');
+    expect(sanitizeSaveData(JSON.parse(stored))).toEqual(snapshot);
+    expect(progression.hasUnsavedChanges()).toBe(false);
   });
 
   it('serializes concurrent retryLoad calls so an older failure cannot overwrite a newer success', async () => {

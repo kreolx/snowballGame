@@ -162,22 +162,22 @@
 
 .duel-hud[data-phase="countdown"] .duel-hud__timer {
   min-width: 52px;
-  color: var(--color-terracotta);
+  color: var(--color-terracotta-dark);
   font-size: 1.75rem;
 }
 
 .duel-hud[data-urgent="true"] .duel-hud__timer {
-  color: var(--color-terracotta);
+  color: var(--color-terracotta-dark);
 }
 
-.app-shell__scene[data-environment="northern-lights"] .duel-hud__participant,
-.app-shell__scene[data-environment="northern-lights"] .duel-hud__timer {
+.app-shell__scene[data-hud-contrast="light"] .duel-hud__participant,
+.app-shell__scene[data-hud-contrast="light"] .duel-hud__timer {
   color: var(--color-snow);
   text-shadow: 0 1px 4px rgba(13, 31, 56, 0.75);
 }
 
-.app-shell__scene[data-environment="northern-lights"] .duel-hud[data-phase="countdown"] .duel-hud__timer,
-.app-shell__scene[data-environment="northern-lights"] .duel-hud[data-urgent="true"] .duel-hud__timer {
+.app-shell__scene[data-hud-contrast="light"] .duel-hud[data-phase="countdown"] .duel-hud__timer,
+.app-shell__scene[data-hud-contrast="light"] .duel-hud[data-urgent="true"] .duel-hud__timer {
   color: #ffd166;
 }
 

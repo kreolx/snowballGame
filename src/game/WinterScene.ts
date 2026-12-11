@@ -403,6 +403,7 @@ export class WinterScene {
     }
     this.currentEnvironmentId = environmentId;
     this.container.dataset.environment = environmentId;
+    this.container.dataset.hudContrast = environment.lightHud ? 'light' : 'dark';
     this.environmentRoot = environment.root;
     this.skyDome = createSkyDome(environment.skyColor, environment.fogColor);
     this.scene.add(this.skyDome, environment.root);
@@ -418,7 +419,7 @@ export class WinterScene {
       this.sunLight.intensity = environment.sunIntensity ?? 2.1;
     }
     if (this.clouds) {
-      this.clouds.visible = environmentId !== 'northern-lights';
+      this.clouds.visible = environment.showClouds ?? environmentId !== 'northern-lights';
     }
 
     if (this.viewport.pixelRatio > 0 && (!this.started || this.paused)) {

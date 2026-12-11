@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MISSIONS } from '../src/game/config/missions';
 import { createMissionPath } from '../src/ui/missionPath';
 import type { MissionPathLayout } from '../src/ui/missionPath';
 
@@ -46,11 +47,13 @@ describe('createMissionPath count 1', () => {
   });
 });
 
-describe('createMissionPath count 12', () => {
-  const layout = createMissionPath(12);
+describe('createMissionPath full mission catalog', () => {
+  const layout = createMissionPath(MISSIONS.length);
+  const segmentCount = MISSIONS.length - 1;
 
-  it('produces exactly 12 points ordered from bottom to top with even spacing', () => {
-    expect(layout.points.length).toBe(12);
+  it('produces all 32 points ordered from bottom to top with even spacing', () => {
+    expect(MISSIONS).toHaveLength(32);
+    expect(layout.points.length).toBe(MISSIONS.length);
     expect(layout.width).toBe(360);
 
     for (let i = 0; i < layout.points.length - 1; i += 1) {
@@ -60,12 +63,12 @@ describe('createMissionPath count 12', () => {
       );
     }
     expect(layout.points[0]!.y).toBeGreaterThan(layout.height - 120);
-    expect(layout.points[11]!.y).toBeLessThan(120);
+    expect(layout.points[segmentCount]!.y).toBeLessThan(120);
   });
 
   it('is tall enough to scroll but not excessively huge', () => {
-    expect(layout.height).toBeGreaterThan(640);
-    expect(layout.height).toBeLessThan(1600);
+    expect(layout.height).toBeGreaterThan(3000);
+    expect(layout.height).toBeLessThan(4000);
   });
 
   it('keeps every point inside the viewBox with room for round nodes', () => {
@@ -99,10 +102,10 @@ describe('createMissionPath count 12', () => {
 
     const commands = d.match(/[A-Za-z]/g) ?? [];
     expect(commands[0]).toBe('M');
-    expect(commands.slice(1)).toEqual(Array(11).fill('C'));
+    expect(commands.slice(1)).toEqual(Array(segmentCount).fill('C'));
 
     const numbers = parseNumbers(d);
-    expect(numbers.length).toBe(2 + 6 * 11);
+    expect(numbers.length).toBe(2 + 6 * segmentCount);
     for (const value of numbers) {
       expect(Number.isFinite(value)).toBe(true);
     }
@@ -114,7 +117,7 @@ describe('createMissionPath count 12', () => {
     }
 
     expect({ x: numbers[0]!, y: numbers[1]! }).toEqual(layout.points[0]);
-    for (let i = 0; i < 11; i += 1) {
+    for (let i = 0; i < segmentCount; i += 1) {
       const endX = numbers[2 + i * 6 + 4]!;
       const endY = numbers[2 + i * 6 + 5]!;
       expect({ x: endX, y: endY }).toEqual(layout.points[i + 1]);

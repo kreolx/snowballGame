@@ -83,6 +83,10 @@ function getCurrentMissionIndex(missions: readonly MissionViewModel[]): number {
   return currentIndex;
 }
 
+function getCurrentMissionId(missions: readonly MissionViewModel[]): string | null {
+  return missions[getCurrentMissionIndex(missions)]?.id ?? null;
+}
+
 export class MissionScreen {
   private readonly element: HTMLElement;
   private readonly panel: HTMLDivElement;
@@ -98,6 +102,7 @@ export class MissionScreen {
   private readonly cards = new Map<string, MissionCardRefs>();
 
   private missions: readonly MissionViewModel[] = [];
+  private currentMissionId: string | null = null;
   private pathLayout: MissionPathLayout | null = null;
   private lastRewardPoints: number | null = null;
   private isVisible = false;
@@ -195,7 +200,11 @@ export class MissionScreen {
       return;
     }
 
+    const previousCurrentMissionId = this.currentMissionId;
+    const currentMissionId = getCurrentMissionId(missions);
+
     this.missions = missions;
+    this.currentMissionId = currentMissionId;
     this.renderBalance(rewardPoints);
     this.renderMissions(missions);
 
@@ -212,6 +221,10 @@ export class MissionScreen {
       this.title.focus({ preventScroll: true });
       this.scheduleScrollToCurrentMission();
       return;
+    }
+
+    if (currentMissionId !== previousCurrentMissionId) {
+      this.scheduleScrollToCurrentMission();
     }
 
     this.ensureFocusInside();

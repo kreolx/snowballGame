@@ -4,7 +4,8 @@ import type { UpgradeDefinition } from '../config/upgrades';
 import { isRewardPoints } from './Rewards';
 import type { RewardPoints } from './Rewards';
 
-export const SAVE_SCHEMA_VERSION = 1;
+export const SAVE_SCHEMA_VERSION = 2;
+const LEGACY_SAVE_SCHEMA_VERSION = 1;
 export const LOCAL_SAVE_KEY = 'snowball-fight.save';
 export const MAX_DUEL_ID_LENGTH = 128;
 
@@ -22,6 +23,22 @@ export interface MissionResultSave {
 export interface SaveSettings {
   soundEnabled: boolean;
   musicEnabled: boolean;
+}
+
+type MissionResultTuple = [
+  missionIndex: number,
+  bestScore: number,
+  bestReward: RewardPoints,
+  plays: number,
+];
+
+interface RawSaveFields {
+  revision?: unknown;
+  upgradeLevels?: unknown;
+  rewardPoints?: unknown;
+  lifetimeRewardPoints?: unknown;
+  lastResolvedDuelId?: unknown;
+  settings?: unknown;
 }
 
 export interface SaveData {
@@ -96,25 +113,55 @@ function readBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-export function sanitizeSaveData(value: unknown): SaveData {
-  if (!isPlainRecord(value) || value.schemaVersion !== SAVE_SCHEMA_VERSION) {
-    return createDefaultSaveData();
-  }
+function isMissionIndex(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < MISSIONS.length;
+}
 
+function sanitizeMissionResultRecord(value: unknown): Record<string, MissionResultSave> {
   const missionResults: Record<string, MissionResultSave> = {};
-  if (isPlainRecord(value.missionResults)) {
-    for (const [missionId, entry] of Object.entries(value.missionResults)) {
-      if (!MISSION_IDS.has(missionId) || !isPlainRecord(entry)) {
-        continue;
-      }
-      missionResults[missionId] = {
-        bestScore: readNonNegativeInt(entry.bestScore),
-        bestReward: isRewardPoints(entry.bestReward) ? entry.bestReward : 0,
-        plays: readNonNegativeInt(entry.plays),
-      };
-    }
+  if (!isPlainRecord(value)) {
+    return missionResults;
   }
+  for (const [missionId, entry] of Object.entries(value)) {
+    if (!MISSION_IDS.has(missionId) || !isPlainRecord(entry)) {
+      continue;
+    }
+    missionResults[missionId] = {
+      bestScore: readNonNegativeInt(entry.bestScore),
+      bestReward: isRewardPoints(entry.bestReward) ? entry.bestReward : 0,
+      plays: readNonNegativeInt(entry.plays),
+    };
+  }
+  return missionResults;
+}
 
+function sanitizeCompactMissionResults(value: unknown[]): Record<string, MissionResultSave> {
+  const missionResults: Record<string, MissionResultSave> = {};
+  for (const entry of value) {
+    if (!Array.isArray(entry) || entry.length !== 4) {
+      continue;
+    }
+    const [missionIndex, bestScore, bestReward, plays]: unknown[] = entry;
+    if (!isMissionIndex(missionIndex)) {
+      continue;
+    }
+    const mission = MISSIONS[missionIndex];
+    if (!mission) {
+      continue;
+    }
+    missionResults[mission.id] = {
+      bestScore: readNonNegativeInt(bestScore),
+      bestReward: isRewardPoints(bestReward) ? bestReward : 0,
+      plays: readNonNegativeInt(plays),
+    };
+  }
+  return missionResults;
+}
+
+function sanitizeSaveFields(
+  value: RawSaveFields,
+  missionResults: Record<string, MissionResultSave>,
+): SaveData {
   const upgradeLevels: Record<string, number> = {};
   if (isPlainRecord(value.upgradeLevels)) {
     for (const [upgradeId, level] of Object.entries(value.upgradeLevels)) {
@@ -149,6 +196,22 @@ export function sanitizeSaveData(value: unknown): SaveData {
   };
 }
 
+export function sanitizeSaveData(value: unknown): SaveData {
+  if (
+    !isPlainRecord(value) ||
+    (value.schemaVersion !== LEGACY_SAVE_SCHEMA_VERSION && value.schemaVersion !== SAVE_SCHEMA_VERSION)
+  ) {
+    return createDefaultSaveData();
+  }
+
+  const missionResults =
+    value.schemaVersion === SAVE_SCHEMA_VERSION && Array.isArray(value.missionResults)
+      ? sanitizeCompactMissionResults(value.missionResults)
+      : sanitizeMissionResultRecord(value.missionResults);
+
+  return sanitizeSaveFields(value, missionResults);
+}
+
 export function parseSaveData(serialized: string | null): SaveData {
   if (typeof serialized !== 'string' || serialized.trim().length === 0) {
     return createDefaultSaveData();
@@ -162,7 +225,30 @@ export function parseSaveData(serialized: string | null): SaveData {
 }
 
 export function serializeSaveData(data: SaveData): string {
-  return JSON.stringify(sanitizeSaveData(data));
+  const sanitized = sanitizeSaveFields(data, sanitizeMissionResultRecord(data.missionResults));
+  const missionResults: MissionResultTuple[] = [];
+  for (let missionIndex = 0; missionIndex < MISSIONS.length; missionIndex += 1) {
+    const mission = MISSIONS[missionIndex];
+    if (!mission || !Object.prototype.hasOwnProperty.call(sanitized.missionResults, mission.id)) {
+      continue;
+    }
+    const result = sanitized.missionResults[mission.id];
+    if (!result) {
+      continue;
+    }
+    missionResults.push([missionIndex, result.bestScore, result.bestReward, result.plays]);
+  }
+
+  return JSON.stringify({
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    revision: sanitized.revision,
+    missionResults,
+    upgradeLevels: sanitized.upgradeLevels,
+    rewardPoints: sanitized.rewardPoints,
+    lifetimeRewardPoints: sanitized.lifetimeRewardPoints,
+    lastResolvedDuelId: sanitized.lastResolvedDuelId,
+    settings: sanitized.settings,
+  });
 }
 
 export function getDefaultLocalStorage(): Storage | null {

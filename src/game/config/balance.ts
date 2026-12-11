@@ -11,7 +11,7 @@ export const BALANCE = {
   maxVerticalShortSideRatio: 0.25,
   powerExponent: 1,
   throwCooldownSeconds: 1.2,
-  duelDurationSeconds: 15,
+  duelDurationSeconds: 40,
   countdownSeconds: 3,
   finishingSeconds: 2,
   snowballPoolSize: 16,
