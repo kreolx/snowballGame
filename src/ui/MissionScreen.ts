@@ -1,4 +1,6 @@
 import type { MissionViewModel } from '../game/uiTypes';
+import { createMissionPath } from './missionPath';
+import type { MissionPathLayout } from './missionPath';
 import './duel.css';
 
 export interface MissionScreenActions {
@@ -16,7 +18,12 @@ interface MissionCardRefs {
   bestRewardValue: HTMLElement;
   playsValue: HTMLElement;
   lockedReason: HTMLParagraphElement;
+  badge: HTMLSpanElement;
+  playIcon: HTMLSpanElement;
+  lockIcon: HTMLSpanElement;
   startButton: HTMLButtonElement;
+  starsRow: HTMLDivElement;
+  stars: HTMLElement[];
   lastTitle: string;
   lastDurationSeconds: number | null;
   lastUnlocked: boolean | null;
@@ -24,9 +31,22 @@ interface MissionCardRefs {
   lastBestReward: number | null;
   lastPlays: number | null;
   lastLockedReason: string;
+  lastBadgeNumber: number;
+  lastCurrent: boolean | null;
+  lastLeft: string;
+  lastTop: string;
 }
 
 let nextMissionScreenId = 1;
+
+const STAR_PATH =
+  'M12 2.8l2.83 5.9 6.47.83-4.76 4.5 1.22 6.37L12 17.1l-5.76 3.3 1.22-6.37-4.76-4.5 6.47-.83z';
+
+const PLAY_ICON_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 5.2v13.6L19 12z" fill="currentColor"/></svg>';
+
+const LOCK_ICON_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
 
 function stopPointerPropagation(event: PointerEvent): void {
   event.stopPropagation();
@@ -53,21 +73,37 @@ function createStat(label: string): { root: HTMLSpanElement; value: HTMLElement 
   return { root, value };
 }
 
+function getCurrentMissionIndex(missions: readonly MissionViewModel[]): number {
+  let currentIndex = 0;
+  missions.forEach((mission, index) => {
+    if (mission.unlocked) {
+      currentIndex = index;
+    }
+  });
+  return currentIndex;
+}
+
 export class MissionScreen {
   private readonly element: HTMLElement;
   private readonly panel: HTMLDivElement;
   private readonly title: HTMLHeadingElement;
   private readonly balanceValue: HTMLElement;
   private readonly upgradesButton: HTMLButtonElement;
+  private readonly pathScroll: HTMLDivElement;
   private readonly list: HTMLUListElement;
+  private readonly pathSvg: SVGSVGElement;
+  private readonly pathUnderlay: SVGPathElement;
+  private readonly pathStroke: SVGPathElement;
   private readonly actions: MissionScreenActions;
   private readonly cards = new Map<string, MissionCardRefs>();
 
   private missions: readonly MissionViewModel[] = [];
+  private pathLayout: MissionPathLayout | null = null;
   private lastRewardPoints: number | null = null;
   private isVisible = false;
   private disposed = false;
   private previousFocus: HTMLElement | null = null;
+  private scrollFrame = 0;
 
   constructor(container: HTMLElement, actions: MissionScreenActions) {
     this.actions = actions;
@@ -112,15 +148,32 @@ export class MissionScreen {
 
     const hint = document.createElement('p');
     hint.className = 'mission-screen__hint';
-    hint.textContent = 'Потяните и отпустите, чтобы бросить снежок';
+    hint.textContent = 'Пройденные миссии — внизу';
 
     header.append(this.title, toolbar, hint);
+
+    this.pathScroll = document.createElement('div');
+    this.pathScroll.className = 'mission-screen__path-scroll';
 
     this.list = document.createElement('ul');
     this.list.className = 'mission-screen__list';
     this.list.setAttribute('aria-label', 'Миссии');
 
-    this.panel.append(header, this.list);
+    const svgNamespace = 'http://www.w3.org/2000/svg';
+    this.pathSvg = document.createElementNS(svgNamespace, 'svg');
+    this.pathSvg.setAttribute('class', 'mission-path__line');
+    this.pathSvg.setAttribute('aria-hidden', 'true');
+    this.pathSvg.setAttribute('focusable', 'false');
+
+    this.pathUnderlay = document.createElementNS(svgNamespace, 'path');
+    this.pathUnderlay.setAttribute('class', 'mission-path__underlay');
+    this.pathStroke = document.createElementNS(svgNamespace, 'path');
+    this.pathStroke.setAttribute('class', 'mission-path__stroke');
+    this.pathSvg.append(this.pathUnderlay, this.pathStroke);
+    this.list.appendChild(this.pathSvg);
+
+    this.pathScroll.appendChild(this.list);
+    this.panel.append(header, this.pathScroll);
     this.element.appendChild(this.panel);
 
     this.element.addEventListener('pointerdown', stopPointerPropagation);
@@ -157,6 +210,7 @@ export class MissionScreen {
       this.element.dataset.visible = 'true';
       this.element.removeAttribute('aria-hidden');
       this.title.focus({ preventScroll: true });
+      this.scheduleScrollToCurrentMission();
       return;
     }
 
@@ -168,6 +222,7 @@ export class MissionScreen {
       return;
     }
 
+    this.cancelScheduledScroll();
     this.isVisible = false;
     this.element.hidden = true;
     this.element.dataset.visible = 'false';
@@ -180,6 +235,7 @@ export class MissionScreen {
       return;
     }
 
+    this.cancelScheduledScroll();
     if (this.isVisible) {
       this.isVisible = false;
       this.restoreFocus();
@@ -202,6 +258,13 @@ export class MissionScreen {
   }
 
   private renderMissions(missions: readonly MissionViewModel[]): void {
+    if (missions.length === 0) {
+      this.applyPathLayout(null);
+    } else if (this.pathLayout?.points.length !== missions.length) {
+      this.applyPathLayout(createMissionPath(missions.length));
+    }
+
+    const currentIndex = getCurrentMissionIndex(missions);
     const seenIds = new Set<string>();
 
     missions.forEach((mission, index) => {
@@ -213,10 +276,10 @@ export class MissionScreen {
       }
 
       const previousMission = index > 0 ? missions[index - 1] : undefined;
-      this.updateMissionCard(refs, mission, previousMission);
+      this.updateMissionCard(refs, mission, index, currentIndex, previousMission);
 
-      if (this.list.children[index] !== refs.root) {
-        this.list.insertBefore(refs.root, this.list.children[index] ?? null);
+      if (this.list.children[index + 1] !== refs.root) {
+        this.list.insertBefore(refs.root, this.list.children[index + 1] ?? null);
       }
     });
 
@@ -228,20 +291,70 @@ export class MissionScreen {
     }
   }
 
+  private applyPathLayout(layout: MissionPathLayout | null): void {
+    this.pathLayout = layout;
+    if (!layout) {
+      this.pathSvg.removeAttribute('viewBox');
+      this.pathUnderlay.removeAttribute('d');
+      this.pathStroke.removeAttribute('d');
+      this.list.style.removeProperty('aspect-ratio');
+      return;
+    }
+
+    this.pathSvg.setAttribute('viewBox', layout.viewBox);
+    this.pathUnderlay.setAttribute('d', layout.path);
+    this.pathStroke.setAttribute('d', layout.path);
+    this.list.style.aspectRatio = `${layout.width} / ${layout.height}`;
+  }
+
   private createMissionCard(missionId: string): MissionCardRefs {
     const root = document.createElement('li');
     root.className = 'mission-screen__item';
 
     const card = document.createElement('article');
-    card.className = 'mission-card';
+    card.className = 'mission-card mission-node';
 
-    const header = document.createElement('div');
-    header.className = 'mission-card__header';
+    const startButton = document.createElement('button');
+    startButton.type = 'button';
+    startButton.className = 'mission-card__start mission-node__start';
+    startButton.dataset.missionId = missionId;
+
+    const badge = document.createElement('span');
+    badge.className = 'mission-node__badge';
+    badge.setAttribute('aria-hidden', 'true');
+
+    const playIcon = document.createElement('span');
+    playIcon.className = 'mission-node__icon mission-node__icon--play';
+    playIcon.innerHTML = PLAY_ICON_SVG;
+
+    const lockIcon = document.createElement('span');
+    lockIcon.className = 'mission-node__icon mission-node__icon--lock';
+    lockIcon.innerHTML = LOCK_ICON_SVG;
+    lockIcon.hidden = true;
+
+    startButton.append(badge, playIcon, lockIcon);
+
+    const starsRow = document.createElement('div');
+    starsRow.className = 'mission-node__stars';
+    starsRow.setAttribute('role', 'img');
+    const stars: HTMLElement[] = [];
+    for (let starIndex = 0; starIndex < 3; starIndex += 1) {
+      const star = document.createElement('span');
+      star.className = 'mission-node__star';
+      star.setAttribute('aria-hidden', 'true');
+      star.innerHTML = `<svg viewBox="0 0 24 24" focusable="false"><path d="${STAR_PATH}"/></svg>`;
+      starsRow.appendChild(star);
+      stars.push(star);
+    }
+
+    const details = document.createElement('div');
+    details.className = 'mission-node__details visually-hidden';
+
     const title = document.createElement('h3');
     title.className = 'mission-card__title';
+
     const duration = document.createElement('span');
     duration.className = 'mission-card__duration';
-    header.append(title, duration);
 
     const stats = document.createElement('div');
     stats.className = 'mission-card__stats';
@@ -254,12 +367,9 @@ export class MissionScreen {
     lockedReason.className = 'mission-card__locked-reason';
     lockedReason.hidden = true;
 
-    const startButton = document.createElement('button');
-    startButton.type = 'button';
-    startButton.className = 'duel-button duel-button--primary mission-card__start';
-    startButton.dataset.missionId = missionId;
+    details.append(title, duration, stats, lockedReason);
 
-    card.append(header, stats, lockedReason, startButton);
+    card.append(startButton, starsRow, details);
     root.appendChild(card);
 
     return {
@@ -272,7 +382,12 @@ export class MissionScreen {
       bestRewardValue: bestReward.value,
       playsValue: plays.value,
       lockedReason,
+      badge,
+      playIcon,
+      lockIcon,
       startButton,
+      starsRow,
+      stars,
       lastTitle: '',
       lastDurationSeconds: null,
       lastUnlocked: null,
@@ -280,14 +395,40 @@ export class MissionScreen {
       lastBestReward: null,
       lastPlays: null,
       lastLockedReason: '',
+      lastBadgeNumber: 0,
+      lastCurrent: null,
+      lastLeft: '',
+      lastTop: '',
     };
   }
 
   private updateMissionCard(
     refs: MissionCardRefs,
     mission: MissionViewModel,
+    index: number,
+    currentIndex: number,
     previousMission: MissionViewModel | undefined,
   ): void {
+    const point = this.pathLayout?.points[index];
+    if (point && this.pathLayout) {
+      const left = `${(point.x / this.pathLayout.width) * 100}%`;
+      const top = `${(point.y / this.pathLayout.height) * 100}%`;
+      if (refs.lastLeft !== left) {
+        refs.lastLeft = left;
+        refs.root.style.left = left;
+      }
+      if (refs.lastTop !== top) {
+        refs.lastTop = top;
+        refs.root.style.top = top;
+      }
+    }
+
+    const badgeNumber = index + 1;
+    if (refs.lastBadgeNumber !== badgeNumber) {
+      refs.lastBadgeNumber = badgeNumber;
+      refs.badge.textContent = String(badgeNumber);
+    }
+
     if (refs.lastTitle !== mission.title) {
       refs.lastTitle = mission.title;
       refs.title.textContent = mission.title;
@@ -300,9 +441,9 @@ export class MissionScreen {
 
     if (refs.lastUnlocked !== mission.unlocked) {
       refs.lastUnlocked = mission.unlocked;
-      refs.card.dataset.locked = String(!mission.unlocked);
       refs.startButton.disabled = !mission.unlocked;
-      refs.startButton.textContent = mission.unlocked ? 'Начать' : 'Закрыто';
+      refs.playIcon.hidden = !mission.unlocked;
+      refs.lockIcon.hidden = mission.unlocked;
       refs.lockedReason.hidden = mission.unlocked;
     }
 
@@ -317,11 +458,23 @@ export class MissionScreen {
     }
 
     const startLabel = mission.unlocked
-      ? `Начать миссию «${mission.title}»`
-      : `Миссия «${mission.title}» закрыта`;
+      ? `Миссия ${badgeNumber}. «${mission.title}», доступна`
+      : `Миссия ${badgeNumber}. «${mission.title}», закрыта. ${lockedReason}`;
     if (refs.startButton.getAttribute('aria-label') !== startLabel) {
       refs.startButton.setAttribute('aria-label', startLabel);
     }
+
+    const starsLabel = `Лучшая награда: ${mission.bestReward} из 3`;
+    if (refs.starsRow.getAttribute('aria-label') !== starsLabel) {
+      refs.starsRow.setAttribute('aria-label', starsLabel);
+    }
+
+    refs.stars.forEach((star, starIndex) => {
+      const filled = starIndex < mission.bestReward ? 'true' : 'false';
+      if (star.dataset.filled !== filled) {
+        star.dataset.filled = filled;
+      }
+    });
 
     refs.stats.hidden = !mission.unlocked && mission.plays === 0;
 
@@ -339,6 +492,51 @@ export class MissionScreen {
       refs.lastPlays = mission.plays;
       refs.playsValue.textContent = String(mission.plays);
     }
+
+    const current = index === currentIndex;
+    if (refs.lastCurrent !== current) {
+      refs.lastCurrent = current;
+      refs.card.dataset.current = String(current);
+    }
+  }
+
+  private scheduleScrollToCurrentMission(): void {
+    if (this.missions.length === 0) {
+      return;
+    }
+    this.cancelScheduledScroll();
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = requestAnimationFrame(() => {
+        this.scrollFrame = 0;
+        if (this.disposed || !this.isVisible) {
+          return;
+        }
+        this.scrollToCurrentMission();
+      });
+    });
+  }
+
+  private cancelScheduledScroll(): void {
+    if (this.scrollFrame !== 0) {
+      cancelAnimationFrame(this.scrollFrame);
+      this.scrollFrame = 0;
+    }
+  }
+
+  private scrollToCurrentMission(): void {
+    const index = getCurrentMissionIndex(this.missions);
+    const mission = this.missions[index];
+    const refs = mission ? this.cards.get(mission.id) : undefined;
+    if (!refs) {
+      return;
+    }
+
+    // .mission-screen__item сдвинут translate(-50%, -50%), поэтому визуальный центр узла — это его offsetTop.
+    const nodeCenter = refs.root.offsetTop;
+    const viewportHeight = this.pathScroll.clientHeight;
+    const maxScrollTop = Math.max(0, this.pathScroll.scrollHeight - viewportHeight);
+    const target = Math.min(maxScrollTop, Math.max(0, nodeCenter - viewportHeight / 2));
+    this.pathScroll.scrollTop = target;
   }
 
   private ensureFocusInside(): void {

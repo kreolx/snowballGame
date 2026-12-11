@@ -449,6 +449,11 @@
   pointer-events: none;
 }
 
+.mission-screen {
+  padding-top: max(16px, env(safe-area-inset-top, 0px));
+  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+}
+
 .mission-screen[data-visible="true"],
 .upgrade-screen[data-visible="true"] {
   display: flex;
@@ -547,7 +552,21 @@
   text-align: center;
 }
 
-.mission-screen__list,
+.mission-screen__path-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mission-screen__list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .upgrade-screen__list {
   display: flex;
   flex: 1 1 auto;
@@ -562,18 +581,24 @@
   -webkit-overflow-scrolling: touch;
 }
 
-.mission-screen__item,
+.mission-screen__item {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+}
+
 .upgrade-screen__item {
   flex: 0 0 auto;
   margin: 0;
   padding: 0;
 }
 
-.mission-card,
 .upgrade-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   padding: 12px;
   border: 2px solid rgba(73, 58, 48, 0.28);
   border-radius: 14px;
@@ -581,17 +606,179 @@
   text-align: left;
 }
 
-.upgrade-card {
-  min-width: 0;
+.mission-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
-.mission-card[data-locked="true"] {
-  border-style: dashed;
-  border-color: rgba(73, 58, 48, 0.35);
-  background: rgba(73, 58, 48, 0.05);
+.mission-path__line {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.mission-card__header,
+.mission-path__underlay {
+  fill: none;
+  stroke: rgba(244, 243, 233, 0.9);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 10;
+}
+
+.mission-path__stroke {
+  fill: none;
+  stroke: var(--color-terracotta);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0.55;
+  stroke-width: 5;
+}
+
+.mission-node__start {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  margin: 0;
+  padding: 0;
+  border: 3px solid rgba(244, 243, 233, 0.95);
+  border-radius: 50%;
+  background: var(--color-terracotta);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(73, 58, 48, 0.35);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transition:
+    filter 120ms ease,
+    background-color 120ms ease,
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.mission-node__start svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.mission-node__start:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.mission-node__start:disabled {
+  border-color: rgba(244, 243, 233, 0.75);
+  background: rgba(73, 58, 48, 0.3);
+  color: rgba(244, 243, 233, 0.95);
+  box-shadow: none;
+  cursor: default;
+  transform: none;
+}
+
+.mission-node__start:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px var(--color-snow),
+    0 0 0 5px var(--color-brown);
+}
+
+@media (hover: hover) {
+  .mission-node__start:not(:disabled):hover {
+    filter: brightness(1.08);
+  }
+}
+
+.mission-node__badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 2px solid var(--color-snow);
+  border-radius: 999px;
+  background: var(--color-brown);
+  color: var(--color-snow);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mission-node__stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 1px 2px;
+  pointer-events: none;
+}
+
+.mission-node__star {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+}
+
+.mission-node__star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mission-node__star path {
+  fill: rgba(255, 255, 255, 0.6);
+  stroke: rgba(73, 58, 48, 0.45);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.mission-node__star[data-filled="true"] path {
+  fill: #ffd23f;
+  stroke: #2f2119;
+  stroke-width: 2.4;
+  paint-order: stroke fill;
+}
+
+.mission-node[data-current="true"] .mission-node__start {
+  transform: scale(1.08);
+  box-shadow:
+    0 0 0 3px rgba(255, 210, 63, 0.9),
+    0 3px 10px rgba(73, 58, 48, 0.35);
+  animation: mission-node-pulse 1.8s ease-in-out infinite;
+}
+
+.mission-node[data-current="true"] .mission-node__start:not(:disabled):active {
+  transform: translateY(1px) scale(1.08);
+}
+
+@keyframes mission-node-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 3px rgba(255, 210, 63, 0.9),
+      0 3px 10px rgba(73, 58, 48, 0.35);
+  }
+
+  50% {
+    box-shadow:
+      0 0 0 7px rgba(255, 210, 63, 0.35),
+      0 3px 10px rgba(73, 58, 48, 0.35);
+  }
+}
+
 .upgrade-card__header {
   display: flex;
   align-items: baseline;
@@ -599,7 +786,6 @@
   gap: 8px;
 }
 
-.mission-card__title,
 .upgrade-card__title {
   min-width: 0;
   margin: 0;
@@ -609,7 +795,6 @@
   overflow-wrap: break-word;
 }
 
-.mission-card__duration,
 .upgrade-card__level {
   flex: 0 0 auto;
   padding: 2px 8px;
@@ -620,36 +805,6 @@
   line-height: 1.3;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.mission-card__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 0.8125rem;
-  line-height: 1.35;
-}
-
-.mission-card__stats[hidden],
-.mission-card__locked-reason[hidden] {
-  display: none;
-}
-
-.mission-card__stat-value {
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.mission-card__locked-reason {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.mission-card__start {
-  align-self: stretch;
-  width: 100%;
 }
 
 .upgrade-card__pips {
@@ -787,6 +942,11 @@
     padding: 10px;
   }
 
+  .mission-screen {
+    padding-top: max(10px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
+
   .duel-overlay__panel {
     padding: 16px 14px;
   }
@@ -833,13 +993,11 @@
     font-size: 0.8125rem;
   }
 
-  .mission-card,
   .upgrade-card {
     gap: 6px;
     padding: 10px;
   }
 
-  .mission-card__title,
   .upgrade-card__title {
     font-size: 1.0625rem;
   }
@@ -896,7 +1054,10 @@
     overscroll-behavior: contain;
   }
 
-  .mission-screen__list,
+  .mission-screen__panel {
+    overflow: hidden;
+  }
+
   .upgrade-screen__list {
     flex: 0 0 auto;
     overflow: visible;
@@ -920,11 +1081,13 @@
 
 @media (prefers-reduced-motion: reduce) {
   .duel-button,
-  .duel-overlay__icon-button {
+  .duel-overlay__icon-button,
+  .mission-node__start {
     transition: none;
   }
 
-  .duel-hud__countdown-card {
+  .duel-hud__countdown-card,
+  .mission-node[data-current="true"] .mission-node__start {
     animation: none;
   }
 }
