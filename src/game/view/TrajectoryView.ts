@@ -4,17 +4,17 @@ import {
   CanvasTexture,
   Color,
   DynamicDrawUsage,
+  LinearFilter,
   Points,
   PointsMaterial,
   SRGBColorSpace,
 } from 'three';
-import { PALETTE } from '../palette';
 import type { Vec3 } from '../types';
 
 const INITIAL_CAPACITY = 128;
 const SPRITE_SIZE = 32;
-const MAX_POINT_SIZE = 14;
-const CORE_POINT_SIZE = 10;
+const DOT_RADIUS = 14;
+const CORE_COLOR = 0xff2626;
 
 function createDotTexture(): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -27,18 +27,15 @@ function createDotTexture(): CanvasTexture {
   }
 
   const center = SPRITE_SIZE * 0.5;
-  context.fillStyle = new Color(PALETTE.warmRed).getStyle();
+  context.fillStyle = new Color(CORE_COLOR).getStyle();
   context.beginPath();
-  context.arc(center, center, MAX_POINT_SIZE, 0, Math.PI * 2);
-  context.fill();
-
-  context.fillStyle = '#ffffff';
-  context.beginPath();
-  context.arc(center, center, CORE_POINT_SIZE, 0, Math.PI * 2);
+  context.arc(center, center, DOT_RADIUS, 0, Math.PI * 2);
   context.fill();
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
+  texture.generateMipmaps = false;
+  texture.minFilter = LinearFilter;
   return texture;
 }
 
@@ -59,7 +56,7 @@ export class TrajectoryView {
     const material = new PointsMaterial({
       color: 0xffffff,
       map: createDotTexture(),
-      size: 0.2,
+      size: 0.42,
       sizeAttenuation: true,
       transparent: true,
       alphaTest: 0.2,
