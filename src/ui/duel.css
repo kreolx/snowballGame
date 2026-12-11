@@ -902,6 +902,10 @@
   paint-order: stroke fill;
 }
 
+.mission-node[data-current="true"] .mission-node__start:not(:disabled) {
+  background: var(--color-green);
+}
+
 .mission-node[data-current="true"] .mission-node__start {
   transform: scale(1.08);
   box-shadow:
