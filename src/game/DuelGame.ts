@@ -891,10 +891,7 @@ export class DuelGame {
     this.hud.setVisible(false);
     this.overlay.hide();
     this.upgradeScreen.hide();
-    this.missionScreen.show(
-      this.progression.getMissionViews(),
-      this.progression.getSnapshot().rewardPoints,
-    );
+    this.missionScreen.show(this.progression.getMissionViews());
     void this.services.showBanner();
     const issue = this.getPersistenceIssue();
     this.emitStatus(
@@ -1074,7 +1071,7 @@ export class DuelGame {
     this.onAudioChange(this.audio.isEnabled());
 
     if (this.mode === 'mission') {
-      this.missionScreen.show(this.progression.getMissionViews(), snapshot.rewardPoints);
+      this.missionScreen.show(this.progression.getMissionViews());
     } else if (this.mode === 'upgrades') {
       this.playerModifiers = getPlayerModifiers(snapshot.upgradeLevels);
       this.upgradeScreen.show(this.progression.getUpgradeViews(), snapshot.rewardPoints);

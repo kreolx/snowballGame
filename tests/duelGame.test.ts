@@ -793,6 +793,22 @@ describe('DuelGame integration', () => {
     expect(upgradeScreen.show).toHaveBeenCalledTimes(1);
   });
 
+  it('missions → upgrades → missions uses the home action without an interstitial', () => {
+    const { game, ads, missionScreen, upgradeScreen } = createHarness();
+    game.start();
+
+    missionScreen.actions.onUpgrades();
+    expect(upgradeScreen.show).toHaveBeenCalledTimes(1);
+    const hideCallsBeforeBack = upgradeScreen.hide.mock.calls.length;
+
+    upgradeScreen.actions.onBack();
+
+    expect(upgradeScreen.hide).toHaveBeenCalledTimes(hideCallsBeforeBack + 1);
+    expect(missionScreen.show).toHaveBeenCalledTimes(2);
+    expect(ads.showInterstitial).not.toHaveBeenCalled();
+    expect(ads.showBanner).toHaveBeenCalledTimes(3);
+  });
+
   it('pause → missions waits for the interstitial and only then shows missions', async () => {
     const { game, ads, overlay, missionScreen, hud } = createHarness();
     game.start();

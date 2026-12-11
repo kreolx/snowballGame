@@ -3,6 +3,7 @@ import { MISSIONS } from '../src/game/config/missions';
 import { MissionScreen } from '../src/ui/MissionScreen';
 import type { MissionScreenActions } from '../src/ui/MissionScreen';
 import { createMissionPath } from '../src/ui/missionPath';
+import { SHOP_ICON_SVG } from '../src/ui/navigationIcons';
 import type { MissionViewModel } from '../src/game/uiTypes';
 
 type FakeEventListener = (event: Event) => void;
@@ -48,6 +49,7 @@ class FakeElement {
   id = '';
   textContent = '';
   innerHTML = '';
+  title = '';
   hidden = false;
   tabIndex = -1;
   clientHeight = 0;
@@ -439,14 +441,14 @@ function createHarness() {
   const screen = new MissionScreen(container as unknown as HTMLElement, actions);
 
   const element = container.querySelector('.mission-screen') as FakeElement;
-  const balanceValue = container.querySelector('.mission-screen__balance-value') as FakeElement;
+  const shopButton = container.querySelector('.mission-screen__shop') as FakeHtmlButtonElement;
   const pathScroll = container.querySelector('.mission-screen__path-scroll') as FakeElement;
   const list = container.querySelector('.mission-screen__list') as FakeElement;
   const pathSvg = container.querySelector('.mission-path__line') as FakeElement;
   const pathUnderlay = container.querySelector('.mission-path__underlay') as FakeElement;
   const pathStroke = container.querySelector('.mission-path__stroke') as FakeElement;
 
-  if (!element || !balanceValue || !pathScroll || !list || !pathSvg || !pathUnderlay || !pathStroke) {
+  if (!element || !shopButton || !pathScroll || !list || !pathSvg || !pathUnderlay || !pathStroke) {
     throw new Error('MissionScreen did not render expected structure');
   }
 
@@ -456,7 +458,7 @@ function createHarness() {
     screen,
     actions,
     element,
-    balanceValue,
+    shopButton,
     pathScroll,
     list,
     pathSvg,
@@ -467,6 +469,13 @@ function createHarness() {
 
 function getMissionItems(list: FakeElement): FakeElement[] {
   return list.querySelectorAll('.mission-screen__item');
+}
+
+function keydown(key: string, options?: { shiftKey?: boolean }): Event {
+  return Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), {
+    key,
+    shiftKey: options?.shiftKey ?? false,
+  });
 }
 
 describe('MissionScreen', () => {
@@ -487,17 +496,15 @@ describe('MissionScreen', () => {
   });
 
   it('renders all 32 mission nodes on the path with locked missions disabled', () => {
-    const { screen, actions, list, pathSvg, pathUnderlay, pathStroke, balanceValue } =
-      createHarness();
+    const { screen, actions, list, pathSvg, pathUnderlay, pathStroke } = createHarness();
     const views = createMissionViews(5);
     const layout = createMissionPath(MISSIONS.length);
 
-    screen.show(views, 12);
+    screen.show(views);
     const items = getMissionItems(list);
 
     expect(MISSIONS).toHaveLength(32);
     expect(items).toHaveLength(32);
-    expect(balanceValue.textContent).toBe('12');
     expect(pathSvg.getAttribute('viewBox')).toBe(`0 0 ${layout.width} ${layout.height}`);
     expect(pathUnderlay.getAttribute('d')).toBe(layout.path);
     expect(pathStroke.getAttribute('d')).toBe(layout.path);
@@ -543,6 +550,63 @@ describe('MissionScreen', () => {
     expect(actions.onStart).toHaveBeenCalledWith(MISSIONS[4]!.id);
   });
 
+  it('replaces the toolbar with a shop icon button inside the panel that opens upgrades', () => {
+    const { screen, container, actions, shopButton } = createHarness();
+    screen.show(createMissionViews(3));
+
+    expect(container.querySelector('.mission-screen__toolbar')).toBeNull();
+    expect(container.querySelector('.mission-screen__balance')).toBeNull();
+    expect(container.querySelector('.mission-screen__upgrades')).toBeNull();
+
+    const panel = container.querySelector('.mission-screen__panel')!;
+    expect(panel.contains(shopButton)).toBe(true);
+    expect(shopButton.type).toBe('button');
+    expect(shopButton.className).toBe(
+      'duel-button duel-button--secondary screen-nav-button mission-screen__shop',
+    );
+    expect(shopButton.title).toBe('Открыть улучшения');
+    expect(shopButton.getAttribute('aria-label')).toBe('Открыть улучшения');
+    expect(shopButton.innerHTML).toBe(SHOP_ICON_SVG);
+    expect(shopButton.innerHTML).toContain(
+      '<path d="M3 4h2l2.2 10.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 7H6"/>',
+    );
+    expect(shopButton.innerHTML).toContain('<circle cx="10" cy="20" r="1.5"/>');
+    expect(shopButton.innerHTML).toContain('<circle cx="18" cy="20" r="1.5"/>');
+
+    shopButton.click();
+    expect(actions.onUpgrades).toHaveBeenCalledTimes(1);
+  });
+
+  it('includes the shop button in the focus trap and uses it as focus fallback', () => {
+    const { document, screen, list, shopButton } = createHarness();
+    screen.show(createMissionViews(0));
+    const firstButton = getMissionItems(list)[0]!.querySelector<FakeHtmlButtonElement>(
+      'button[data-mission-id]',
+    )!;
+
+    screen.show(createMissionViews(1));
+    const firstUnlockedButton = getMissionItems(list)[0]!.querySelector<FakeHtmlButtonElement>(
+      'button[data-mission-id]',
+    )!;
+
+    firstUnlockedButton.focus();
+    const tab = keydown('Tab');
+    firstUnlockedButton.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(shopButton);
+
+    const shiftTab = keydown('Tab', { shiftKey: true });
+    shopButton.dispatchEvent(shiftTab);
+    expect(shiftTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(firstUnlockedButton);
+
+    firstUnlockedButton.blur();
+    expect(document.activeElement).toBeNull();
+    screen.show(createMissionViews(0));
+    expect(document.activeElement).toBe(shopButton);
+    expect(firstButton.disabled).toBe(true);
+  });
+
   it.each([
     { label: 'first', unlockedCount: 1, offsetTop: 3800, expectedScrollTop: 3400 },
     { label: 'middle', unlockedCount: 17, offsetTop: 1800, expectedScrollTop: 1500 },
@@ -554,7 +618,7 @@ describe('MissionScreen', () => {
       pathScroll.clientHeight = 600;
       pathScroll.scrollHeight = 4000;
 
-      screen.show(createMissionViews(unlockedCount), 0);
+      screen.show(createMissionViews(unlockedCount));
       getMissionItems(list).forEach((item, index) => {
         item.offsetTop = index === unlockedCount - 1 ? offsetTop : 2000;
       });
@@ -577,7 +641,7 @@ describe('MissionScreen', () => {
     pathScroll.clientHeight = 600;
     pathScroll.scrollHeight = 4000;
 
-    screen.show(createMissionViews(1), 0);
+    screen.show(createMissionViews(1));
     const items = getMissionItems(list);
     items.forEach((item, index) => {
       item.offsetTop = 3800 - index * 120;
@@ -588,7 +652,7 @@ describe('MissionScreen', () => {
 
     raf.request.mockClear();
 
-    screen.show(createMissionViews(9), 30);
+    screen.show(createMissionViews(9));
 
     expect(screen.visible).toBe(true);
     expect(items[8]!.querySelector('.mission-node')!.dataset.current).toBe('true');
@@ -606,7 +670,7 @@ describe('MissionScreen', () => {
     pathScroll.clientHeight = 600;
     pathScroll.scrollHeight = 4000;
 
-    screen.show(createMissionViews(3), 0);
+    screen.show(createMissionViews(3));
     const items = getMissionItems(list);
     items.forEach((item, index) => {
       item.offsetTop = 3800 - index * 120;
@@ -619,7 +683,7 @@ describe('MissionScreen', () => {
     expect(screen.visible).toBe(false);
     raf.request.mockClear();
 
-    screen.show(createMissionViews(3), 0);
+    screen.show(createMissionViews(3));
 
     expect(screen.visible).toBe(true);
     expect(raf.request).toHaveBeenCalledTimes(1);
@@ -628,12 +692,12 @@ describe('MissionScreen', () => {
     expect(pathScroll.scrollTop).toBe(3260);
   });
 
-  it('keeps manual scrollTop on balance and reward updates when current mission is unchanged', () => {
-    const { screen, pathScroll, balanceValue, list } = createHarness();
+  it('keeps manual scrollTop on reward updates when current mission is unchanged', () => {
+    const { screen, pathScroll, list } = createHarness();
     pathScroll.clientHeight = 600;
     pathScroll.scrollHeight = 4000;
 
-    screen.show(createMissionViews(6), 10);
+    screen.show(createMissionViews(6));
     const items = getMissionItems(list);
     raf.step();
     raf.step();
@@ -647,10 +711,12 @@ describe('MissionScreen', () => {
         ? { ...mission, bestScore: 120, bestReward: 3 as const, plays: mission.plays + 1 }
         : mission,
     );
-    screen.show(updated, 25);
+    screen.show(updated);
 
-    expect(balanceValue.textContent).toBe('25');
-    expect(items[4]!.querySelector('.mission-node__star[data-filled="true"]')).not.toBeNull();
+    expect(items[4]!.querySelectorAll('.mission-node__star[data-filled="true"]')).toHaveLength(3);
+    expect(items[4]!.querySelectorAll('.mission-card__stat-value')[0]?.textContent).toBe('120');
+    expect(items[4]!.querySelectorAll('.mission-card__stat-value')[1]?.textContent).toBe('3');
+    expect(items[4]!.querySelectorAll('.mission-card__stat-value')[2]?.textContent).toBe('4');
     expect(pathScroll.scrollTop).toBe(915);
     expect(raf.request).not.toHaveBeenCalled();
     expect(raf.cancel).not.toHaveBeenCalled();
@@ -662,10 +728,10 @@ describe('MissionScreen', () => {
     pathScroll.clientHeight = 600;
     pathScroll.scrollHeight = 4000;
 
-    screen.show(createMissionViews(4), 10);
+    screen.show(createMissionViews(4));
     expect(raf.pendingCount()).toBe(1);
 
-    screen.show(createMissionViews(4), 20);
+    screen.show(createMissionViews(4));
     expect(raf.cancel).not.toHaveBeenCalled();
     expect(raf.pendingCount()).toBe(1);
 
@@ -680,7 +746,7 @@ describe('MissionScreen', () => {
     pathScroll.clientHeight = 600;
     pathScroll.scrollHeight = 4000;
 
-    screen.show(createMissionViews(32), 0);
+    screen.show(createMissionViews(32));
     expect(raf.pendingCount()).toBe(1);
     const firstHandle = raf.request.mock.results[0]!.value;
 
@@ -694,7 +760,7 @@ describe('MissionScreen', () => {
     raf.step();
     expect(pathScroll.scrollTop).toBe(0);
 
-    screen.show(createMissionViews(10), 5);
+    screen.show(createMissionViews(10));
     expect(raf.request).toHaveBeenCalledTimes(1);
   });
 
@@ -703,7 +769,7 @@ describe('MissionScreen', () => {
     pathScroll.clientHeight = 600;
     pathScroll.scrollHeight = 4000;
 
-    screen.show(createMissionViews(32), 0);
+    screen.show(createMissionViews(32));
     raf.step();
     expect(raf.pendingCount()).toBe(1);
     const secondHandle = raf.request.mock.results[1]!.value;

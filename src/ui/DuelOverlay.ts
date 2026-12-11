@@ -1,5 +1,6 @@
 import type { DuelSnapshot } from '../game/simulation/DuelState';
 import type { DuelRewardView } from '../game/uiTypes';
+import { HOME_ICON_SVG, SHOP_ICON_SVG } from './navigationIcons';
 import './duel.css';
 
 export interface DuelOverlayActions {
@@ -41,8 +42,6 @@ const ICON_SVG_ATTRIBUTES =
   'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"';
 
 const REPLAY_ICON_SVG = `<svg ${ICON_SVG_ATTRIBUTES}><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/></svg>`;
-const HOME_ICON_SVG = `<svg ${ICON_SVG_ATTRIBUTES}><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>`;
-const WRENCH_ICON_SVG = `<svg ${ICON_SVG_ATTRIBUTES}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg>`;
 
 function createIconButton(title: string, ariaLabel: string, iconSvg: string): HTMLButtonElement {
   const button = document.createElement('button');
@@ -215,7 +214,7 @@ export class DuelOverlay {
     this.resultUpgradesButton = createIconButton(
       'Улучшения',
       'Открыть улучшения',
-      WRENCH_ICON_SVG,
+      SHOP_ICON_SVG,
     );
     resultActions.append(
       this.restartButton,

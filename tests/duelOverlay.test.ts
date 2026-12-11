@@ -555,6 +555,22 @@ describe('DuelOverlay', () => {
     },
   );
 
+  it('renders the result upgrades button with the shop cart icon instead of the wrench', () => {
+    const { overlay, resultView } = createHarness();
+    overlay.showResult(snapshot('win'));
+
+    const upgradesButton = resultView.querySelector('button[aria-label="Открыть улучшения"]');
+    expect(upgradesButton).not.toBeNull();
+    expect(upgradesButton?.title).toBe('Улучшения');
+    expect(upgradesButton?.getAttribute('aria-label')).toBe('Открыть улучшения');
+    expect(upgradesButton?.innerHTML).toContain('<circle cx="10" cy="20" r="1.5"/>');
+    expect(upgradesButton?.innerHTML).toContain('<circle cx="18" cy="20" r="1.5"/>');
+    expect(upgradesButton?.innerHTML).toContain('M3 4h2l2.2 10.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L20.5 7H6');
+    expect(upgradesButton?.innerHTML).not.toContain(
+      'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z',
+    );
+  });
+
   it('renders win confetti clusters hidden from assistive tech with rotated inline svg candies', () => {
     const { resultView } = createHarness();
 

@@ -1,6 +1,7 @@
 import type { MissionViewModel } from '../game/uiTypes';
 import { createMissionPath } from './missionPath';
 import type { MissionPathLayout } from './missionPath';
+import { SHOP_ICON_SVG } from './navigationIcons';
 import './duel.css';
 
 export interface MissionScreenActions {
@@ -91,8 +92,7 @@ export class MissionScreen {
   private readonly element: HTMLElement;
   private readonly panel: HTMLDivElement;
   private readonly title: HTMLHeadingElement;
-  private readonly balanceValue: HTMLElement;
-  private readonly upgradesButton: HTMLButtonElement;
+  private readonly shopButton: HTMLButtonElement;
   private readonly pathScroll: HTMLDivElement;
   private readonly list: HTMLUListElement;
   private readonly pathSvg: SVGSVGElement;
@@ -104,7 +104,6 @@ export class MissionScreen {
   private missions: readonly MissionViewModel[] = [];
   private currentMissionId: string | null = null;
   private pathLayout: MissionPathLayout | null = null;
-  private lastRewardPoints: number | null = null;
   private isVisible = false;
   private disposed = false;
   private previousFocus: HTMLElement | null = null;
@@ -133,29 +132,19 @@ export class MissionScreen {
     this.title.tabIndex = -1;
     this.title.textContent = 'Выбор миссии';
 
-    const toolbar = document.createElement('div');
-    toolbar.className = 'mission-screen__toolbar';
-
-    const balance = document.createElement('p');
-    balance.className = 'mission-screen__balance';
-    balance.append('Очки награды: ');
-    this.balanceValue = document.createElement('strong');
-    this.balanceValue.className = 'mission-screen__balance-value';
-    balance.appendChild(this.balanceValue);
-
-    this.upgradesButton = document.createElement('button');
-    this.upgradesButton.type = 'button';
-    this.upgradesButton.className = 'duel-button duel-button--secondary mission-screen__upgrades';
-    this.upgradesButton.textContent = 'Улучшения';
-    this.upgradesButton.setAttribute('aria-label', 'Открыть улучшения');
-
-    toolbar.append(balance, this.upgradesButton);
-
     const hint = document.createElement('p');
     hint.className = 'mission-screen__hint';
     hint.textContent = 'Пройденные миссии — внизу';
 
-    header.append(this.title, toolbar, hint);
+    header.append(this.title, hint);
+
+    this.shopButton = document.createElement('button');
+    this.shopButton.type = 'button';
+    this.shopButton.className =
+      'duel-button duel-button--secondary screen-nav-button mission-screen__shop';
+    this.shopButton.title = 'Открыть улучшения';
+    this.shopButton.setAttribute('aria-label', 'Открыть улучшения');
+    this.shopButton.innerHTML = SHOP_ICON_SVG;
 
     this.pathScroll = document.createElement('div');
     this.pathScroll.className = 'mission-screen__path-scroll';
@@ -178,13 +167,13 @@ export class MissionScreen {
     this.list.appendChild(this.pathSvg);
 
     this.pathScroll.appendChild(this.list);
-    this.panel.append(header, this.pathScroll);
+    this.panel.append(header, this.shopButton, this.pathScroll);
     this.element.appendChild(this.panel);
 
     this.element.addEventListener('pointerdown', stopPointerPropagation);
     this.element.addEventListener('keydown', this.handleKeyDown);
     this.list.addEventListener('click', this.handleListClick);
-    this.upgradesButton.addEventListener('click', this.handleUpgradesClick);
+    this.shopButton.addEventListener('click', this.handleUpgradesClick);
 
     container.appendChild(this.element);
     this.element.hidden = true;
@@ -195,7 +184,7 @@ export class MissionScreen {
     return this.isVisible;
   }
 
-  show(missions: readonly MissionViewModel[], rewardPoints: number): void {
+  show(missions: readonly MissionViewModel[]): void {
     if (this.disposed) {
       return;
     }
@@ -205,7 +194,6 @@ export class MissionScreen {
 
     this.missions = missions;
     this.currentMissionId = currentMissionId;
-    this.renderBalance(rewardPoints);
     this.renderMissions(missions);
 
     if (!this.isVisible) {
@@ -257,17 +245,9 @@ export class MissionScreen {
     this.element.removeEventListener('pointerdown', stopPointerPropagation);
     this.element.removeEventListener('keydown', this.handleKeyDown);
     this.list.removeEventListener('click', this.handleListClick);
-    this.upgradesButton.removeEventListener('click', this.handleUpgradesClick);
+    this.shopButton.removeEventListener('click', this.handleUpgradesClick);
     this.cards.clear();
     this.element.remove();
-  }
-
-  private renderBalance(rewardPoints: number): void {
-    if (rewardPoints === this.lastRewardPoints) {
-      return;
-    }
-    this.lastRewardPoints = rewardPoints;
-    this.balanceValue.textContent = String(rewardPoints);
   }
 
   private renderMissions(missions: readonly MissionViewModel[]): void {
@@ -563,7 +543,7 @@ export class MissionScreen {
     }
 
     const firstStartButton = getFocusableButtons(this.list)[0];
-    (firstStartButton ?? this.upgradesButton).focus({ preventScroll: true });
+    (firstStartButton ?? this.shopButton).focus({ preventScroll: true });
   }
 
   private restoreFocus(): void {

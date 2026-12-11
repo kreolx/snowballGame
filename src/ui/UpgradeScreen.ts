@@ -1,6 +1,7 @@
 import { getUpgradeEffectDescription } from '../game/config/upgrades';
 import type { UpgradeId } from '../game/config/upgrades';
 import type { UpgradeViewModel } from '../game/uiTypes';
+import { HOME_ICON_SVG } from './navigationIcons';
 import './duel.css';
 
 export interface UpgradeScreenActions {
@@ -83,7 +84,7 @@ export class UpgradeScreen {
   private readonly title: HTMLHeadingElement;
   private readonly balanceValue: HTMLElement;
   private readonly list: HTMLUListElement;
-  private readonly backButton: HTMLButtonElement;
+  private readonly homeButton: HTMLButtonElement;
   private readonly statusElement: HTMLParagraphElement;
   private readonly actions: UpgradeScreenActions;
   private readonly cards = new Map<string, UpgradeCardRefs>();
@@ -130,15 +131,17 @@ export class UpgradeScreen {
 
     header.append(this.title, balance);
 
+    this.homeButton = document.createElement('button');
+    this.homeButton.type = 'button';
+    this.homeButton.className =
+      'duel-button duel-button--secondary screen-nav-button upgrade-screen__home';
+    this.homeButton.title = 'К миссиям';
+    this.homeButton.setAttribute('aria-label', 'Вернуться к миссиям');
+    this.homeButton.innerHTML = HOME_ICON_SVG;
+
     this.list = document.createElement('ul');
     this.list.className = 'upgrade-screen__list';
     this.list.setAttribute('aria-label', 'Доступные улучшения');
-
-    this.backButton = document.createElement('button');
-    this.backButton.type = 'button';
-    this.backButton.className = 'duel-button duel-button--secondary upgrade-screen__back';
-    this.backButton.textContent = 'Назад';
-    this.backButton.setAttribute('aria-label', 'Назад');
 
     this.statusElement = document.createElement('p');
     this.statusElement.className = 'upgrade-screen__status visually-hidden';
@@ -146,13 +149,13 @@ export class UpgradeScreen {
     this.statusElement.setAttribute('aria-live', 'polite');
     this.statusElement.setAttribute('aria-atomic', 'true');
 
-    this.panel.append(header, this.list, this.backButton, this.statusElement);
+    this.panel.append(header, this.homeButton, this.list, this.statusElement);
     this.element.appendChild(this.panel);
 
     this.element.addEventListener('pointerdown', stopPointerPropagation);
     this.element.addEventListener('keydown', this.handleKeyDown);
     this.list.addEventListener('click', this.handleListClick);
-    this.backButton.addEventListener('click', this.handleBackClick);
+    this.homeButton.addEventListener('click', this.handleBackClick);
 
     container.appendChild(this.element);
     this.element.hidden = true;
@@ -238,7 +241,7 @@ export class UpgradeScreen {
     this.element.removeEventListener('pointerdown', stopPointerPropagation);
     this.element.removeEventListener('keydown', this.handleKeyDown);
     this.list.removeEventListener('click', this.handleListClick);
-    this.backButton.removeEventListener('click', this.handleBackClick);
+    this.homeButton.removeEventListener('click', this.handleBackClick);
     this.cards.clear();
     this.element.remove();
   }
@@ -457,14 +460,14 @@ export class UpgradeScreen {
     this.isBusy = false;
     this.isBuying = false;
     this.panel.setAttribute('aria-busy', 'false');
-    this.backButton.disabled = false;
+    this.homeButton.disabled = false;
     this.renderCards();
   }
 
   private syncLockState(): void {
     const locked = this.isInteractionLocked();
     this.panel.setAttribute('aria-busy', String(locked));
-    this.backButton.disabled = locked;
+    this.homeButton.disabled = locked;
     this.renderCards();
     if (this.isVisible) {
       this.ensureFocusInside();

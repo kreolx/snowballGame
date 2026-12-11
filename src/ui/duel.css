@@ -595,12 +595,11 @@
   display: none;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 64px 16px 16px;
   pointer-events: none;
 }
 
 .mission-screen {
-  padding-top: max(16px, env(safe-area-inset-top, 0px));
   padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
 }
 
@@ -615,11 +614,11 @@
 .upgrade-screen__panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   width: min(100%, 400px);
   max-height: 100%;
   min-height: 0;
-  padding: 20px;
+  padding: 16px;
   overflow: hidden;
   border: 2px solid rgba(73, 58, 48, 0.55);
   border-radius: 18px;
@@ -634,7 +633,23 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+}
+
+.screen-nav-button {
+  position: absolute;
+  top: 10px;
+  right: 64px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  padding: 8px;
+}
+
+.screen-nav-button svg {
+  display: block;
+  width: 28px;
+  height: 28px;
 }
 
 .mission-screen__title,
@@ -653,15 +668,6 @@
   outline: none;
 }
 
-.mission-screen__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.mission-screen__balance,
 .upgrade-screen__balance {
   display: inline-flex;
   align-items: center;
@@ -678,21 +684,10 @@
   white-space: nowrap;
 }
 
-.mission-screen__balance {
-  align-self: auto;
-}
-
-.mission-screen__balance-value,
 .upgrade-screen__balance-value {
   margin-left: 4px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-}
-
-.mission-screen__upgrades {
-  flex: 0 0 auto;
-  padding: 8px 14px;
-  font-size: 0.9375rem;
 }
 
 .mission-screen__hint {
@@ -1024,11 +1019,6 @@
   font-size: 0.9375rem;
 }
 
-.upgrade-screen__back {
-  flex: 0 0 auto;
-  align-self: stretch;
-}
-
 @media (min-width: 600px) {
   .duel-hud__scoreboard {
     right: 0;
@@ -1096,8 +1086,12 @@
     padding: 10px;
   }
 
+  .mission-screen,
+  .upgrade-screen {
+    padding-top: 64px;
+  }
+
   .mission-screen {
-    padding-top: max(10px, env(safe-area-inset-top, 0px));
     padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
   }
 
@@ -1133,14 +1127,9 @@
     gap: 8px;
   }
 
-  .mission-screen__balance,
   .upgrade-screen__balance {
     padding: 4px 10px;
     font-size: 0.875rem;
-  }
-
-  .mission-screen__upgrades {
-    padding: 8px 12px;
   }
 
   .mission-screen__hint {
@@ -1225,7 +1214,7 @@
 @media (min-width: 600px) and (min-height: 480px) {
   .mission-screen__panel,
   .upgrade-screen__panel {
-    padding: 24px 22px;
+    padding: 18px 20px;
   }
 
   .duel-overlay__panel {
