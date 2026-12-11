@@ -1020,6 +1020,26 @@
 }
 
 @media (min-width: 600px) {
+  .mission-screen,
+  .upgrade-screen {
+    padding: 64px 0 0;
+  }
+
+  .mission-screen__panel,
+  .upgrade-screen__panel {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .mission-screen__path-scroll {
+    width: min(100%, 400px);
+    align-self: center;
+  }
+
   .duel-hud__scoreboard {
     right: 0;
     left: 0;
