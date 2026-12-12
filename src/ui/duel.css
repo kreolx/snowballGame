@@ -1036,7 +1036,7 @@
   }
 
   .mission-screen__path-scroll {
-    width: min(100%, 400px);
+    width: 100%;
     align-self: center;
   }
 

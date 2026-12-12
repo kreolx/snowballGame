@@ -195,13 +195,12 @@ describe('wide screen layout (min-width: 600px) в src/ui/duel.css', () => {
       expect(declarations.get('box-shadow'), 'box-shadow должен быть none').toBe('none');
     });
 
-    it('.mission-screen__path-scroll: тропа остаётся 400px и центрирована внутри full-size панели', () => {
+    it('.mission-screen__path-scroll: тропа занимает всю ширину desktop-панели (cap 400px убран)', () => {
       const declarations = effectiveDeclarations(PATH_SCROLL_SELECTOR, true);
       expect(
         declarations.get('width'),
-        'тропа не должна масштабироваться на всю ширину desktop-панели',
-      ).toBe('min(100%,400px)');
-      expect(declarations.get('align-self'), 'тропа должна центрироваться внутри панели').toBe('center');
+        'тропа должна растягиваться на 100% ширины desktop-панели',
+      ).toBe('100%');
     });
   });
 

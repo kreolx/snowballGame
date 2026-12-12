@@ -25,6 +25,7 @@ const ATTRIBUTE_SELECTOR = /\[([^\]=]+)(?:="([^"]*)")?\]/g;
 
 let activeDocument: FakeDocument | null = null;
 let raf: ReturnType<typeof createRafController>;
+let ro: ReturnType<typeof createResizeObserverController>;
 
 function toDataAttribute(name: string): string {
   return `data-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
@@ -52,6 +53,7 @@ class FakeElement {
   title = '';
   hidden = false;
   tabIndex = -1;
+  clientWidth = 0;
   clientHeight = 0;
   scrollHeight = 0;
   scrollTop = 0;
@@ -414,6 +416,54 @@ function createRafController() {
   };
 }
 
+interface FakeResizeObserverInstance {
+  observe: ReturnType<typeof vi.fn>;
+  unobserve: ReturnType<typeof vi.fn>;
+  disconnect: ReturnType<typeof vi.fn>;
+  trigger: (width: number, height: number) => void;
+}
+
+function createResizeObserverController() {
+  const instances: FakeResizeObserverInstance[] = [];
+
+  class FakeResizeObserver {
+    readonly observe = vi.fn();
+    readonly unobserve = vi.fn();
+    readonly disconnect = vi.fn();
+
+    constructor(private readonly callback: ResizeObserverCallback) {
+      instances.push({
+        observe: this.observe,
+        unobserve: this.unobserve,
+        disconnect: this.disconnect,
+        trigger: (width, height) => {
+          const contentRect = {
+            x: 0,
+            y: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+            left: 0,
+            width,
+            height,
+            toJSON: () => ({}),
+          } as unknown as DOMRectReadOnly;
+          const entry = {
+            target: null,
+            contentRect,
+            borderBoxSize: [],
+            contentBoxSize: [],
+            devicePixelContentBoxSize: [],
+          } as unknown as ResizeObserverEntry;
+          this.callback([entry], this as unknown as ResizeObserver);
+        },
+      });
+    }
+  }
+
+  return { FakeResizeObserver, instances };
+}
+
 function createMissionViews(unlockedCount: number): MissionViewModel[] {
   return MISSIONS.map((mission, index) => ({
     id: mission.id,
@@ -482,12 +532,14 @@ describe('MissionScreen', () => {
   beforeEach(() => {
     activeDocument = new FakeDocument();
     raf = createRafController();
+    ro = createResizeObserverController();
     vi.stubGlobal('Element', FakeElement);
     vi.stubGlobal('HTMLElement', FakeHtmlElement);
     vi.stubGlobal('HTMLButtonElement', FakeHtmlButtonElement);
     vi.stubGlobal('document', activeDocument);
     vi.stubGlobal('requestAnimationFrame', raf.request);
     vi.stubGlobal('cancelAnimationFrame', raf.cancel);
+    vi.stubGlobal('ResizeObserver', ro.FakeResizeObserver);
   });
 
   afterEach(() => {
@@ -495,7 +547,7 @@ describe('MissionScreen', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders all 32 mission nodes on the path with locked missions disabled', () => {
+  it('renders all 32 mission nodes via the count-only fallback layout (clientWidth is zero)', () => {
     const { screen, actions, list, pathSvg, pathUnderlay, pathStroke } = createHarness();
     const views = createMissionViews(5);
     const layout = createMissionPath(MISSIONS.length);
@@ -781,5 +833,89 @@ describe('MissionScreen', () => {
 
     raf.step();
     expect(pathScroll.scrollTop).toBe(0);
+  });
+
+  it('measures the container and builds the path layout for the measured size', () => {
+    const { screen, element, list, pathScroll, pathSvg } = createHarness();
+    const panel = element.querySelector('.mission-screen__panel')!;
+    for (const target of [element, panel, pathScroll, list]) {
+      target.clientWidth = 1280;
+      target.clientHeight = 632;
+    }
+
+    screen.show(createMissionViews(MISSIONS.length));
+
+    const layout = createMissionPath(MISSIONS.length, { width: 1280, height: 632 });
+    expect(pathSvg.getAttribute('viewBox')).toBe(`0 0 ${layout.width} ${layout.height}`);
+    expect(pathSvg.getAttribute('viewBox')).toBe('0 0 1280 632');
+    expect(list.style.aspectRatio).toBe('1280 / 632');
+
+    getMissionItems(list).forEach((item, index) => {
+      const point = layout.points[index]!;
+      expect(item.style.left).toBe(`${(point.x / layout.width) * 100}%`);
+      expect(item.style.top).toBe(`${(point.y / layout.height) * 100}%`);
+    });
+  });
+
+  it('relayouts on ResizeObserver notifications without auto-scrolling', () => {
+    const { screen, element, list, pathScroll, pathSvg } = createHarness();
+    const panel = element.querySelector('.mission-screen__panel')!;
+    for (const target of [element, panel, pathScroll, list]) {
+      target.clientWidth = 360;
+      target.clientHeight = 600;
+    }
+    pathScroll.scrollHeight = 4000;
+
+    screen.show(createMissionViews(6));
+    const items = getMissionItems(list);
+    items.forEach((item, index) => {
+      item.offsetTop = 3800 - index * 120;
+    });
+    raf.step();
+    raf.step();
+    const scrollTopAfterShow = pathScroll.scrollTop;
+    expect(scrollTopAfterShow).toBeGreaterThan(0);
+
+    for (const target of [element, panel, pathScroll, list]) {
+      target.clientWidth = 1280;
+      target.clientHeight = 632;
+    }
+    raf.request.mockClear();
+
+    const observer = ro.instances[0]!;
+    observer.trigger(1280, 632);
+    raf.step(); // на случай отложенного через rAF пересчёта
+
+    const layout = createMissionPath(MISSIONS.length, { width: 1280, height: 632 });
+    expect(pathSvg.getAttribute('viewBox')).toBe(`0 0 ${layout.width} ${layout.height}`);
+    getMissionItems(list).forEach((item, index) => {
+      const point = layout.points[index]!;
+      expect(item.style.left).toBe(`${(point.x / layout.width) * 100}%`);
+      expect(item.style.top).toBe(`${(point.y / layout.height) * 100}%`);
+    });
+    expect(pathScroll.scrollTop).toBe(scrollTopAfterShow);
+    expect(raf.request).not.toHaveBeenCalled();
+    expect(raf.pendingCount()).toBe(0);
+  });
+
+  it('unsubscribes from ResizeObserver on dispose and ignores later notifications', () => {
+    const { screen, pathSvg } = createHarness();
+
+    screen.show(createMissionViews(4));
+
+    expect(ro.instances.length).toBeGreaterThan(0);
+    for (const observer of ro.instances) {
+      expect(observer.observe).toHaveBeenCalled();
+    }
+
+    screen.dispose();
+
+    for (const observer of ro.instances) {
+      expect(observer.disconnect).toHaveBeenCalled();
+    }
+
+    const viewBoxAfterDispose = pathSvg.getAttribute('viewBox');
+    ro.instances[0]!.trigger(1280, 632);
+    expect(pathSvg.getAttribute('viewBox')).toBe(viewBoxAfterDispose);
   });
 });

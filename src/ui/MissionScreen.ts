@@ -1,6 +1,6 @@
 import type { MissionViewModel } from '../game/uiTypes';
 import { createMissionPath } from './missionPath';
-import type { MissionPathLayout } from './missionPath';
+import type { MissionPathLayout, MissionPathOptions } from './missionPath';
 import { SHOP_ICON_SVG } from './navigationIcons';
 import './duel.css';
 
@@ -104,6 +104,8 @@ export class MissionScreen {
   private missions: readonly MissionViewModel[] = [];
   private currentMissionId: string | null = null;
   private pathLayout: MissionPathLayout | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private resizeListenerAttached = false;
   private isVisible = false;
   private disposed = false;
   private previousFocus: HTMLElement | null = null;
@@ -178,6 +180,7 @@ export class MissionScreen {
     container.appendChild(this.element);
     this.element.hidden = true;
     this.element.dataset.visible = 'false';
+    this.installResizeTracking();
   }
 
   get visible(): boolean {
@@ -206,6 +209,9 @@ export class MissionScreen {
       this.element.hidden = false;
       this.element.dataset.visible = 'true';
       this.element.removeAttribute('aria-hidden');
+      // До show элемент скрыт (display:none) и clientWidth равен нулю — раскладку
+      // строим заново уже по реальным размерам контейнера.
+      this.rebuildPathLayout();
       this.title.focus({ preventScroll: true });
       this.scheduleScrollToCurrentMission();
       return;
@@ -237,6 +243,7 @@ export class MissionScreen {
     }
 
     this.cancelScheduledScroll();
+    this.uninstallResizeTracking();
     if (this.isVisible) {
       this.isVisible = false;
       this.restoreFocus();
@@ -253,8 +260,14 @@ export class MissionScreen {
   private renderMissions(missions: readonly MissionViewModel[]): void {
     if (missions.length === 0) {
       this.applyPathLayout(null);
-    } else if (this.pathLayout?.points.length !== missions.length) {
-      this.applyPathLayout(createMissionPath(missions.length));
+    } else if (!this.pathLayout || this.pathLayout.points.length !== missions.length) {
+      if (this.isVisible) {
+        this.rebuildPathLayout();
+      } else {
+        // Пока экран скрыт, размеры контейнера недоступны (display:none -> clientWidth 0),
+        // поэтому измерять нечего; первый show пересчитает раскладку после unhide.
+        this.applyPathLayout(createMissionPath(missions.length));
+      }
     }
 
     const currentIndex = getCurrentMissionIndex(missions);
@@ -298,6 +311,79 @@ export class MissionScreen {
     this.pathUnderlay.setAttribute('d', layout.path);
     this.pathStroke.setAttribute('d', layout.path);
     this.list.style.aspectRatio = `${layout.width} / ${layout.height}`;
+  }
+
+  private installResizeTracking(): void {
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.handleResize();
+      });
+      this.resizeObserver.observe(this.pathScroll);
+      return;
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', this.handleResize);
+      this.resizeListenerAttached = true;
+    }
+  }
+
+  private uninstallResizeTracking(): void {
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+    if (this.resizeListenerAttached && typeof window !== 'undefined') {
+      window.removeEventListener('resize', this.handleResize);
+      this.resizeListenerAttached = false;
+    }
+  }
+
+  private readonly handleResize = (): void => {
+    if (this.disposed || this.missions.length === 0) {
+      return;
+    }
+    // Пересчёт раскладки не трогает scrollTop: auto-scroll только через scheduleScrollToCurrentMission.
+    this.rebuildPathLayout();
+  };
+
+  private rebuildPathLayout(): void {
+    const count = this.missions.length;
+    if (count === 0) {
+      this.applyPathLayout(null);
+      return;
+    }
+
+    const width = this.pathScroll.clientWidth;
+    const height = this.pathScroll.clientHeight;
+    // clientWidth === 0 встречается до первого show и в небраузерных DOM — там
+    // используем дефолтную ширину, чтобы раскладка не ломалась.
+    const options: MissionPathOptions =
+      width > 0 ? { width, ...(height > 0 ? { height } : {}) } : {};
+    this.applyPathLayout(createMissionPath(count, options));
+
+    this.missions.forEach((mission, index) => {
+      const refs = this.cards.get(mission.id);
+      if (refs) {
+        this.applyCardPosition(refs, index);
+      }
+    });
+  }
+
+  private applyCardPosition(refs: MissionCardRefs, index: number): void {
+    const point = this.pathLayout?.points[index];
+    if (!point || !this.pathLayout) {
+      return;
+    }
+    const left = `${(point.x / this.pathLayout.width) * 100}%`;
+    const top = `${(point.y / this.pathLayout.height) * 100}%`;
+    if (refs.lastLeft !== left) {
+      refs.lastLeft = left;
+      refs.root.style.left = left;
+    }
+    if (refs.lastTop !== top) {
+      refs.lastTop = top;
+      refs.root.style.top = top;
+    }
   }
 
   private createMissionCard(missionId: string): MissionCardRefs {
@@ -402,19 +488,7 @@ export class MissionScreen {
     currentIndex: number,
     previousMission: MissionViewModel | undefined,
   ): void {
-    const point = this.pathLayout?.points[index];
-    if (point && this.pathLayout) {
-      const left = `${(point.x / this.pathLayout.width) * 100}%`;
-      const top = `${(point.y / this.pathLayout.height) * 100}%`;
-      if (refs.lastLeft !== left) {
-        refs.lastLeft = left;
-        refs.root.style.left = left;
-      }
-      if (refs.lastTop !== top) {
-        refs.lastTop = top;
-        refs.root.style.top = top;
-      }
-    }
+    this.applyCardPosition(refs, index);
 
     const badgeNumber = index + 1;
     if (refs.lastBadgeNumber !== badgeNumber) {
